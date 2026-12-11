@@ -27,8 +27,8 @@
 <rect x="344.2" y="779" width="71.6" height="20" rx="10" fill="#fff" stroke="#2a9d8f" stroke-width="1.5"/>
 <text x="380" y="794" font-size="12" font-weight="normal" fill="#333" text-anchor="middle">encoders</text>
 <path d="M 810 370 L 950 370" fill="none" stroke="#e0a800" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/>
-<rect x="815.4" y="359" width="129.2" height="20" rx="10" fill="#fff" stroke="#e0a800" stroke-width="1.5"/>
-<text x="880" y="374" font-size="12" font-weight="normal" fill="#333" text-anchor="middle">micro-ROS (UART)</text>
+<rect x="858.6" y="359" width="42.8" height="20" rx="10" fill="#fff" stroke="#e0a800" stroke-width="1.5"/>
+<text x="880" y="374" font-size="12" font-weight="normal" fill="#333" text-anchor="middle">UART</text>
 <path d="M 950 440 L 810 440" fill="none" stroke="#7b2cbf" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>
 <rect x="822.6" y="429" width="114.8" height="20" rx="10" fill="#fff" stroke="#7b2cbf" stroke-width="1.5"/>
 <text x="880" y="444" font-size="12" font-weight="normal" fill="#333" text-anchor="middle">flashing (SWD)</text>

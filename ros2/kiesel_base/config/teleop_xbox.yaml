@@ -1,0 +1,18 @@
+# Xbox controller (USB, xpad driver) for teleop_twist_joy – button/axis numbers as reported by joy for the xpad driver (8 axes, 11 buttons)
+# Hold LB and steer with the left stick; additionally hold RB for turbo. Releasing LB sends a stop.
+teleop_twist_joy_node:
+  ros__parameters:
+    axis_linear:
+      x: 1            # left stick up/down
+    scale_linear:
+      x: 0.4          # m/s
+    scale_linear_turbo:
+      x: 0.6          # m/s, ≈ full speed (170 rpm × 67 mm wheel)
+    axis_angular:
+      yaw: 0          # left stick left/right
+    scale_angular:
+      yaw: 1.5        # rad/s
+    scale_angular_turbo:
+      yaw: 2.5
+    enable_button: 4          # LB
+    enable_turbo_button: 5    # RB

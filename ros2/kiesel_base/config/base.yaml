@@ -1,0 +1,7 @@
+# Kiesel drive geometry for base_node (calibrate wheel_separation and wheel_radius)
+kiesel_base:
+  ros__parameters:
+    wheel_separation: 0.188   # m, wheel center to wheel center
+    wheel_radius: 0.0335      # m (67 mm wheel)
+    motor_rpm: 170.0          # no-load speed at 100 % PWM
+    max_percent: 100          # PWM cap

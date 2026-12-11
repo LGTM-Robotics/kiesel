@@ -33,7 +33,7 @@ Kiesel is going to be a small, pebble-shaped robot for indoor use: it should bui
 
 ### Phase 3 – Electronics & firmware
 - [ ] Wiring: battery, motor driver, microcontroller ⇄ computer via UART
-- [ ] Microcontroller firmware: encoder counting, PWM, PID speed control, IMU, battery monitoring, watchdog, micro-ROS
+- [ ] Microcontroller firmware: encoder counting, PWM, PID speed control, IMU, battery monitoring, watchdog, UART protocol
 
 ### Phase 4 – ROS 2
 - [ ] URDF, bringup, lidar driver, camera
@@ -58,7 +58,7 @@ Generated from [`hardware/wiring/overview.py`](hardware/wiring/overview.py). Pin
 | Battery | 3S LiPo (XT60), in front of the axle, 10 A fuse |
 | Power | Single-board computer directly from the battery (9–20 V input); the microcontroller takes 5 V from its header |
 | Motor driver | TB6612FNG |
-| Microcontroller | Raspberry Pi Pico 2 H (RP2350), micro-ROS over UART |
+| Microcontroller | Raspberry Pi Pico 2 H (RP2350), simple text protocol over UART |
 | Single-board computer | NVIDIA Jetson Orin NX on a Seeed A603 carrier (any other SBC, e.g. a Raspberry Pi 5, works too) |
 | Lidar | LDROBOT D500 (STL-19P), 360°, 0.03–12 m, 10 Hz |
 | Camera | IMX219 camera (15-pin CSI) |
@@ -74,3 +74,7 @@ Generated from [`hardware/wiring/overview.py`](hardware/wiring/overview.py). Pin
 - **Lidar tower** stands directly on the base plate; the lidar sits on a deck plate that lies flush in an opening of the shell.
 - **Shell** is a pure cover (4 screws) and can be lifted off over the lidar. Kiesel also drives without it. The eyes are separately printed black inserts.
 - **Camera** looks through the pupil of the right eye; the left eye is reserved for a distance sensor or an LED.
+
+## License
+
+Code is licensed under [Apache-2.0](LICENSE).
