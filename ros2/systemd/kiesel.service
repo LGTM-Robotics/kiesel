@@ -1,0 +1,21 @@
+# Starts the Kiesel bringup at boot. Adjust User and the workspace path, then:
+#   sudo cp ros2/systemd/kiesel.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable kiesel && sudo systemctl restart kiesel
+[Unit]
+Description=Kiesel ROS 2 bringup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=nvidia
+# ROS 2 (Fast DDS) only uses the network interfaces that exist when it starts: wait up to 120 s for the
+# Wi-Fi (a usable default route), otherwise the robot is invisible to other computers. Starts anyway without network.
+ExecStartPre=/bin/sh -c 'for i in $$(seq 120); do ip route show default | grep -qv linkdown && exit 0; sleep 1; done; exit 0'
+TimeoutStartSec=150
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source $$HOME/kiesel_ws/install/setup.bash && exec ros2 launch kiesel_base bringup.launch.py'
+KillSignal=SIGINT
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

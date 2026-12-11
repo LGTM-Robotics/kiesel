@@ -1,0 +1,6 @@
+# Third-party packages that rosdep cannot install. Usage: vcs import ~/kiesel_ws/src < ros2/kiesel.repos
+repositories:
+  ldlidar_stl_ros2:
+    type: git
+    url: https://github.com/ldrobotSensorTeam/ldlidar_stl_ros2.git
+    version: bf668a89baf722a787dadc442860dcbf33a82f5a

@@ -1,0 +1,12 @@
+# LDROBOT D500 (sensor STL-19P) with ldlidar_stl_ros2: same protocol as the LD19
+lidar:
+  ros__parameters:
+    product_name: LDLiDAR_LD19
+    topic_name: scan
+    frame_id: laser
+    port_name: /dev/ttyUSB0
+    port_baudrate: 230400
+    laser_scan_dir: true          # counterclockwise, as ROS expects
+    enable_angle_crop_func: false
+    angle_crop_min: 0.0
+    angle_crop_max: 0.0
