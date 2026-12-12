@@ -21,6 +21,20 @@ Visualization Manager:
       Show Axes: true
       Show Arrows: false
       Value: true
+    - Class: rviz_default_plugins/RobotModel
+      Name: Kiesel
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Depth: 5
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Alpha: 0.8
+      Visual Enabled: true
+      Collision Enabled: false
+      Value: true
     - Class: rviz_default_plugins/LaserScan
       Name: Lidar
       Enabled: true

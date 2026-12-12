@@ -1,0 +1,131 @@
+<?xml version="1.0"?>
+<!-- Kiesel robot model. Dimensions from hardware/cad/kiesel_robot.scad (ROS x = CAD y − axle_y, ROS y = −CAD x).
+     base_link = center of the wheel axle, base_footprint = below it on the floor. Simple shapes, no meshes. -->
+<robot name="kiesel" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="wheel_separation" default="0.188"/>
+  <xacro:arg name="wheel_radius" default="0.0335"/>
+  <xacro:arg name="laser_z" default="0.122"/>
+  <xacro:arg name="camera" default="mipi"/>          <!-- mipi (camera behind the right eye) or zed2i, as in the CAD -->
+  <xacro:property name="sep" value="$(arg wheel_separation)"/>
+  <xacro:property name="r" value="$(arg wheel_radius)"/>
+
+  <xacro:property name="center_x" value="0.012"/>       <!-- robot center: the axle is 12 mm behind it -->
+  <xacro:property name="body_w" value="0.226"/>         <!-- base plate / shell footprint -->
+  <xacro:property name="body_z0" value="0.045"/>        <!-- body from 45 mm above the floor ... -->
+  <xacro:property name="body_z1" value="0.115"/>        <!-- ... to the shell top -->
+  <xacro:property name="wheel_w" value="0.026"/>
+  <xacro:property name="caster_x" value="0.079"/>       <!-- caster wheel when driving forward (swivel axis 92 mm, trail 13 mm) -->
+  <xacro:property name="caster_r" value="0.01465"/>
+  <xacro:property name="laser_z" value="$(arg laser_z)"/>  <!-- laser plane above the floor (lidar deck: 122 mm) -->
+  <xacro:property name="cam_x" value="0.120"/>         <!-- MIPI camera lens (CAD y 108 mm) -->
+  <xacro:property name="cam_y" value="-0.036"/>        <!-- right eye -->
+  <xacro:property name="cam_z" value="0.078"/>         <!-- eye center above the floor -->
+  <xacro:property name="zed_x" value="0.1035"/>         <!-- ZED 2i center (front 113 mm in CAD, 43.1 mm deep) -->
+  <xacro:property name="zed_z" value="0.0728"/>         <!-- ZED underside above the floor (on the battery) -->
+  <xacro:property name="zed_size" value="0.0431 0.1753 0.0303"/>
+
+  <material name="sand"><color rgba="0.86 0.78 0.62 1"/></material>
+  <material name="black"><color rgba="0.1 0.1 0.1 1"/></material>
+  <material name="gray"><color rgba="0.5 0.5 0.5 1"/></material>
+
+  <link name="base_footprint"/>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="${center_x} 0 ${(body_z0 + body_z1) / 2 - r}"/>
+      <geometry><box size="${body_w} ${body_w} ${body_z1 - body_z0}"/></geometry>
+      <material name="sand"/>
+    </visual>
+    <collision>
+      <origin xyz="${center_x} 0 ${(body_z0 + body_z1) / 2 - r}"/>
+      <geometry><box size="${body_w} ${body_w} ${body_z1 - body_z0}"/></geometry>
+    </collision>
+  </link>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${r}"/>
+  </joint>
+
+  <xacro:macro name="wheel" params="side y">
+    <link name="${side}_wheel">
+      <visual>
+        <geometry><cylinder radius="${r}" length="${wheel_w}"/></geometry>
+        <material name="black"/>
+      </visual>
+      <collision>
+        <geometry><cylinder radius="${r}" length="${wheel_w}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${side}_wheel_joint" type="fixed">   <!-- continuous once the encoders publish joint_states -->
+      <parent link="base_link"/>
+      <child link="${side}_wheel"/>
+      <origin xyz="0 ${y} 0" rpy="${-pi / 2} 0 0"/>
+      <axis xyz="0 0 1"/>
+    </joint>
+  </xacro:macro>
+  <xacro:wheel side="left" y="${sep / 2}"/>
+  <xacro:wheel side="right" y="${-sep / 2}"/>
+
+  <link name="caster">
+    <visual>
+      <geometry><sphere radius="${caster_r}"/></geometry>
+      <material name="black"/>
+    </visual>
+    <collision>
+      <geometry><sphere radius="${caster_r}"/></geometry>
+    </collision>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster"/>
+    <origin xyz="${caster_x} 0 ${caster_r - r}"/>
+  </joint>
+
+  <!-- LDROBOT D500: frame on the laser plane, body below it, rotor head around it -->
+  <link name="laser">
+    <visual>
+      <origin xyz="0 0 -0.0159"/>
+      <geometry><box size="0.0386 0.0386 0.0222"/></geometry>
+      <material name="gray"/>
+    </visual>
+    <visual>
+      <origin xyz="0 0 0.0015"/>
+      <geometry><cylinder radius="0.0176" length="0.0126"/></geometry>
+      <material name="black"/>
+    </visual>
+  </link>
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser"/>
+    <origin xyz="${center_x} 0 ${laser_z - r}"/>
+  </joint>
+
+  <!-- MIPI camera behind the right pupil: camera_link at the lens, x forward -->
+  <xacro:if value="${'$(arg camera)' == 'mipi'}">
+    <link name="camera_link"/>
+    <joint name="camera_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="camera_link"/>
+      <origin xyz="${cam_x} ${cam_y} ${cam_z - r}"/>
+    </joint>
+  </xacro:if>
+
+  <!-- Stereolabs ZED 2i: zed_camera_link at the center of its underside, as in the zed-ros2-wrapper -->
+  <xacro:if value="${'$(arg camera)' == 'zed2i'}">
+    <link name="zed_camera_link">
+      <visual>
+        <origin xyz="0 0 0.01515"/>
+        <geometry><box size="${zed_size}"/></geometry>
+        <material name="black"/>
+      </visual>
+    </link>
+    <joint name="zed_joint" type="fixed">
+      <parent link="base_link"/>
+      <child link="zed_camera_link"/>
+      <origin xyz="${zed_x} 0 ${zed_z - r}"/>
+    </joint>
+  </xacro:if>
+
+</robot>

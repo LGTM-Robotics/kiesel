@@ -1,5 +1,5 @@
-# Everything that runs on the robot: base node, Xbox controller, lidar. Started at boot by systemd (ros2/systemd/kiesel.service).
-#   ros2 launch kiesel_base bringup.launch.py [port:=/dev/ttyTHS1] [teleop:=false] [lidar:=false]
+# Everything that runs on the robot: robot model, base node, Xbox controller, lidar. Started at boot by systemd (ros2/systemd/kiesel.service).
+#   ros2 launch kiesel_base bringup.launch.py [port:=/dev/ttyTHS1] [teleop:=false] [lidar:=false] [wheel_separation:=0.188]
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -8,24 +8,31 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
     share = get_package_share_directory("kiesel_base")
+    description = get_package_share_directory("kiesel_description")
+    geometry = {"wheel_separation": LaunchConfiguration("wheel_separation"),
+                "wheel_radius": LaunchConfiguration("wheel_radius")}
     return LaunchDescription([
         DeclareLaunchArgument("port", default_value="/dev/ttyTHS1", description="UART to the microcontroller"),
         DeclareLaunchArgument("teleop", default_value="true", description="Xbox controller plugged into the robot"),
         DeclareLaunchArgument("lidar", default_value="true", description="LDROBOT D500 on /dev/ttyUSB0"),
+        DeclareLaunchArgument("wheel_separation", default_value="0.188", description="m, wheel center to wheel center"),
+        DeclareLaunchArgument("wheel_radius", default_value="0.0335", description="m"),
+        DeclareLaunchArgument("laser_z", default_value="0.122", description="m, laser plane above the floor"),
+        DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(description, "launch", "description.launch.py")),
+                                 launch_arguments=[*geometry.items(), *{a: LaunchConfiguration(a) for a in ("laser_z", "camera")}.items()]),
         Node(package="kiesel_base", executable="base_node", name="kiesel_base",
-             parameters=[os.path.join(share, "config", "base.yaml"), {"port": LaunchConfiguration("port")}],
+             parameters=[os.path.join(share, "config", "base.yaml"), {"port": LaunchConfiguration("port")},
+                         {k: ParameterValue(v, value_type=float) for k, v in geometry.items()}],
              respawn=True, respawn_delay=3.0),   # e.g. UART not ready yet at boot
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "teleop.launch.py")),
                                  condition=IfCondition(LaunchConfiguration("teleop"))),
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="lidar",
              parameters=[os.path.join(share, "config", "lidar.yaml")], condition=IfCondition(LaunchConfiguration("lidar")),
              respawn=True, respawn_delay=3.0),
-        # Lidar pose until the URDF exists (from the CAD: 12 mm in front of the axle, laser plane 122 mm above the floor,
-        # base_link = axle center 33.5 mm above the floor). Yaw still to be checked in RViz.
-        Node(package="tf2_ros", executable="static_transform_publisher", name="laser_tf",
-             arguments=["--x", "0.012", "--z", "0.0885", "--frame-id", "base_link", "--child-frame-id", "laser"]),
     ])

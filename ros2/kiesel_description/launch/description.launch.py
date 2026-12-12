@@ -1,0 +1,26 @@
+# robot_state_publisher with the Kiesel URDF: publishes /robot_description and the fixed frames.
+#   ros2 launch kiesel_description description.launch.py [wheel_separation:=0.188] [wheel_radius:=0.0335] [laser_z:=0.122] [camera:=mipi]
+import os
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import Command, LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    xacro_file = os.path.join(get_package_share_directory("kiesel_description"), "urdf", "kiesel.urdf.xacro")
+    urdf = Command(["xacro ", xacro_file,
+                    " wheel_separation:=", LaunchConfiguration("wheel_separation"),
+                    " wheel_radius:=", LaunchConfiguration("wheel_radius"),
+                    " laser_z:=", LaunchConfiguration("laser_z"),
+                    " camera:=", LaunchConfiguration("camera")])
+    return LaunchDescription([
+        DeclareLaunchArgument("wheel_separation", default_value="0.188", description="m, wheel center to wheel center"),
+        DeclareLaunchArgument("wheel_radius", default_value="0.0335", description="m"),
+        DeclareLaunchArgument("laser_z", default_value="0.122", description="m, laser plane above the floor"),
+        DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i"),
+        Node(package="robot_state_publisher", executable="robot_state_publisher",
+             parameters=[{"robot_description": ParameterValue(urdf, value_type=str)}]),
+    ])

@@ -26,8 +26,8 @@ class SimpleBase(Node):
         num = lambda name, default: float(self.declare_parameter(       # numbers: 2 and 2.0 both work
             name, default, ParameterDescriptor(dynamic_typing=True)).value)
         self.dev = self.declare_parameter("port", "/dev/ttyTHS1").value
-        self.track = num("wheel_separation", 0.188)                     # m, wheel center to wheel center
-        wheel_r = num("wheel_radius", 0.0335)                           # m
+        self.track = num("wheel_separation", 0.188)                     # m, set by bringup.launch.py
+        wheel_r = num("wheel_radius", 0.0335)                           # m, set by bringup.launch.py
         rpm = num("motor_rpm", 170.0)                                   # no-load speed at 100 % PWM
         self.max_pct = num("max_percent", 100.0)                        # PWM cap
         self.max_wheel = rpm / 60 * 2 * math.pi * wheel_r               # m/s at 100 % PWM

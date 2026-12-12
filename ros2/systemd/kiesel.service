@@ -1,4 +1,4 @@
-# Starts the Kiesel bringup at boot. Adjust User and the workspace path, then:
+# Starts the Kiesel bringup at boot. Adjust User, then:
 #   sudo cp ros2/systemd/kiesel.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable kiesel && sudo systemctl restart kiesel
 [Unit]
 Description=Kiesel ROS 2 bringup
@@ -11,7 +11,8 @@ User=nvidia
 # Wi-Fi (a usable default route), otherwise the robot is invisible to other computers. Starts anyway without network.
 ExecStartPre=/bin/sh -c 'for i in $$(seq 120); do ip route show default | grep -qv linkdown && exit 0; sleep 1; done; exit 0'
 TimeoutStartSec=150
-ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source $$HOME/kiesel_ws/install/setup.bash && exec ros2 launch kiesel_base bringup.launch.py'
+# Optional launch arguments for this robot in ~/kiesel.env, e.g. KIESEL_LAUNCH_ARGS="wheel_separation:=0.172 teleop:=false"
+ExecStart=/bin/bash -c 'source /opt/ros/humble/setup.bash && source $$HOME/kiesel_ws/install/setup.bash && { [ ! -f $$HOME/kiesel.env ] || . $$HOME/kiesel.env; } && exec ros2 launch kiesel_base bringup.launch.py $$KIESEL_LAUNCH_ARGS'
 KillSignal=SIGINT
 TimeoutStopSec=10
 Restart=on-failure

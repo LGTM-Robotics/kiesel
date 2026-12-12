@@ -1,8 +1,6 @@
-# Kiesel drive geometry for base_node (calibrate wheel_separation and wheel_radius)
+# base_node settings. wheel_separation and wheel_radius come from bringup.launch.py (shared with the URDF).
 kiesel_base:
   ros__parameters:
-    wheel_separation: 0.188   # m, wheel center to wheel center
-    wheel_radius: 0.0335      # m (67 mm wheel)
     motor_rpm: 170.0          # no-load speed at 100 % PWM
     max_percent: 100          # PWM cap
     max_accel: 2.0            # m/s², anti-wheelie ramp when speeding up forward; 0 = off
