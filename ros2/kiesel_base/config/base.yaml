@@ -5,3 +5,6 @@ kiesel_base:
     wheel_radius: 0.0335      # m (67 mm wheel)
     motor_rpm: 170.0          # no-load speed at 100 % PWM
     max_percent: 100          # PWM cap
+    max_accel: 2.0            # m/s², anti-wheelie ramp when speeding up forward; 0 = off
+    max_brake: 4.0            # m/s², anti-wheelie ramp when braking from reverse; 0 = off
+    max_reverse_percent: 50   # reverse speed cap
