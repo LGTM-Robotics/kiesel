@@ -1,0 +1,6 @@
+# ZED 2i driver (Jetson only, needs the ZED SDK 5.2). Usage: vcs import ~/kiesel_ws/src < ros2/zed.repos
+repositories:
+  zed-ros2-wrapper:
+    type: git
+    url: https://github.com/stereolabs/zed-ros2-wrapper.git
+    version: v5.2.2

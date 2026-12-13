@@ -4,7 +4,7 @@ lidar:
     product_name: LDLiDAR_LD19
     topic_name: scan
     frame_id: laser
-    port_name: /dev/ttyUSB0
+    port_name: /dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0   # stable, ttyUSB0 can become ttyUSB1 after a replug
     port_baudrate: 230400
     laser_scan_dir: true          # counterclockwise, as ROS expects
     enable_angle_crop_func: false

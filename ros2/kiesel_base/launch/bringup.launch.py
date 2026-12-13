@@ -1,14 +1,15 @@
-# Everything that runs on the robot: robot model, base node, Xbox controller, lidar. Started at boot by systemd (ros2/systemd/kiesel.service).
+# Everything that runs on the robot: robot model, base node, Xbox controller, lidar, ZED 2i (camera:=zed2i). Started at boot by systemd (ros2/systemd/kiesel.service).
 #   ros2 launch kiesel_base bringup.launch.py [port:=/dev/ttyTHS1] [teleop:=false] [lidar:=false] [wheel_separation:=0.188]
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, LaunchConfigurationEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
+from launch_ros.substitutions import FindPackageShare
 
 
 def generate_launch_description():
@@ -35,4 +36,10 @@ def generate_launch_description():
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="lidar",
              parameters=[os.path.join(share, "config", "lidar.yaml")], condition=IfCondition(LaunchConfiguration("lidar")),
              respawn=True, respawn_delay=3.0),
+        # ZED topics under /camera/zed/..., its own frames below zed_camera_link; no odom TF until we decide on the odometry source
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
+                                     [FindPackageShare("zed_wrapper"), "launch", "zed_camera.launch.py"])),
+                                 launch_arguments={"camera_model": "zed2i", "namespace": "camera", "publish_tf": "false", "publish_map_tf": "false",
+                                                   "ros_params_override_path": os.path.join(share, "config", "zed.yaml")}.items(),
+                                 condition=LaunchConfigurationEquals("camera", "zed2i")),
     ])

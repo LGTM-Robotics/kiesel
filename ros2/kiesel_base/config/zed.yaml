@@ -1,0 +1,7 @@
+# Kiesel overrides for the ZED 2i (zed-ros2-wrapper), passed by bringup.launch.py.
+# HD1080 only reaches ~17 fps on the Orin NX because of the depth model; HD720 runs at the full 30 fps.
+/**:
+    ros__parameters:
+        general:
+            grab_resolution: 'HD720'
+            pub_resolution: 'NATIVE'    # publish the full 1280x720 (the wrapper default halves it)
