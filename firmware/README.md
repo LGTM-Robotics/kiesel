@@ -18,8 +18,8 @@ After every change to `main.py`, run step 2 again. MicroPython runs `main.py` on
 
 | Pico | TB6612FNG |
 |---|---|
-| GP13 / GP11 / GP12 | PWMA / AIN1 / AIN2 (left motor) |
-| GP7 / GP9 / GP8 | PWMB / BIN1 / BIN2 (right motor) |
+| GP13 / GP11 / GP12 | PWMB / BIN1 / BIN2 (left motor) |
+| GP8 / GP7 / GP9 | PWMA / AIN1 / AIN2 (right motor) |
 | GP10 | STBY |
 | 3V3 OUT, GND | VCC, GND |
 
@@ -31,4 +31,5 @@ After every change to `main.py`, run step 2 again. MicroPython runs `main.py` on
 | `l`, `r`, `b <p>` | left, right or both motors for 3 s |
 | `s` | brake |
 | `test` | each motor forward and back |
+| `e` | encoder counts `enc <left> <right>` (PIO, x4 quadrature, left GP14/15, right GP0/1) |
 | `ping`, `?` | answer `pong` / status |

@@ -1,5 +1,5 @@
 # Kiesel first test (MicroPython on the Pico 2): TB6612FNG motors + UART to the computer.
-# Wiring: see the test wiring diagram (no encoders). Commands come from the USB console or UART0 (GP16 TX / GP17 RX, 115200).
+# Wiring: see hardware/perfboard (encoders on GP14/15 and GP0/1). Commands come from the USB console or UART0 (GP16 TX / GP17 RX, 115200).
 #
 # Commands (one per line):
 #   l <-100..100>   left motor speed in percent (negative = backwards)
@@ -8,6 +8,7 @@
 #   d <l> <r>       drive both motors in percent (for ROS: stops after DRIVE_MS without a new command)
 #   s               stop
 #   test            left fwd, left back, right fwd, right back (2 s each, 40 %); "s" aborts it
+#   e               encoder counts: "enc <left> <right>" (x4 quadrature, + = wheel forward)
 #   ping            answers "pong"
 #   ?               status: number of d commands, the last one, standby pin (moves nothing)
 # Safety: every speed command runs for at most RUN_MS (d: DRIVE_MS), then the motors brake by themselves.
@@ -15,7 +16,7 @@
 # Lift the robot (wheels in the air) before the first test.
 
 from machine import Pin, PWM, UART, WDT
-import sys, select, time
+import rp2, sys, select, time
 
 PWM_HZ = 20_000
 RUN_MS = 3000
@@ -42,8 +43,65 @@ class Motor:
         self.in2.value(1 if pct < 0 else 0)
         self.pwm.duty_u16(abs(pct) * 65535 // 100)
 
-left = Motor("left", 13, 11, 12)    # PWMA, AIN1, AIN2
-right = Motor("right", 7, 9, 8)     # PWMB, BIN1, BIN2
+left = Motor("left", 13, 11, 12)    # PWM, IN1, IN2 (perfboard)
+right = Motor("right", 8, 7, 9)     # PWM, IN1, IN2 (perfboard)
+
+# Quadrature encoders in PIO (from pico-examples quadrature_encoder.pio). The computed jump (mov pc, isr) needs the program at
+# address 0: padded to 32 instructions it fills the PIO block, so MicroPython must load it there. Both encoders share the program.
+@rp2.asm_pio(in_shiftdir=rp2.PIO.SHIFT_LEFT, out_shiftdir=rp2.PIO.SHIFT_RIGHT)
+def quadrature():
+    jmp("update")       # 00 -> 00
+    jmp("decrement")    # 00 -> 01
+    jmp("increment")    # 00 -> 10
+    jmp("update")       # 00 -> 11
+    jmp("increment")    # 01 -> 00
+    jmp("update")       # 01 -> 01
+    jmp("update")       # 01 -> 10
+    jmp("decrement")    # 01 -> 11
+    jmp("decrement")    # 10 -> 00
+    jmp("update")       # 10 -> 01
+    jmp("update")       # 10 -> 10
+    jmp("increment")    # 10 -> 11
+    jmp("update")       # 11 -> 00
+    jmp("increment")    # 11 -> 01
+    label("decrement")
+    jmp(y_dec, "update")  # 11 -> 10 (pure decrement: the target is the next instruction)
+    wrap_target()
+    label("update")
+    mov(isr, y)         # 11 -> 11
+    push(noblock)       # the count is pushed all the time; reading drains the FIFO
+    out(isr, 2)         # previous pin state
+    in_(pins, 2)        # new pin state -> 4-bit jump index
+    mov(osr, isr)
+    mov(pc, isr)
+    label("increment")
+    mov(y, invert(y))
+    jmp(y_dec, "increment_cont")
+    label("increment_cont")
+    mov(y, invert(y))
+    wrap()
+    nop(); nop(); nop(); nop(); nop(); nop(); nop(); nop()
+
+class Encoder:
+    def __init__(self, sm_id, pin_a, sign):
+        Pin(pin_a, Pin.IN, Pin.PULL_UP); Pin(pin_a + 1, Pin.IN, Pin.PULL_UP)   # A and B adjacent; pull-ups (no pull-downs: RP2350 E9)
+        self.sm = rp2.StateMachine(sm_id, quadrature, in_base=Pin(pin_a))
+        self.sm.active(1)
+        self.sign = sign
+        time.sleep_ms(1)
+        self.zero = self.raw()
+
+    def raw(self):
+        v = 0
+        for _ in range(self.sm.rx_fifo() + 1):   # drain the FIFO, then one fresh value
+            v = self.sm.get()
+        return v - (1 << 32) if v & 0x80000000 else v
+
+    def count(self):
+        return self.sign * (self.raw() - self.zero)
+
+enc_l = Encoder(0, 14, 1)    # GP14/GP15 (sign checked on the robot: + = wheel forward)
+enc_r = Encoder(1, 0, -1)    # GP0/GP1
 
 uart = UART(0, baudrate=115200, tx=Pin(16), rx=Pin(17))
 poll = select.poll()
@@ -113,6 +171,8 @@ def handle(line):
     try:
         if c == "ping":
             say("pong")
+        elif c == "e":
+            say("enc {} {}".format(enc_l.count(), enc_r.count()))
         elif c == "?":
             say("status: d commands {}, last '{}', stby {}".format(n_drive, last_drive, stby.value()))
         elif c == "d" and len(p) == 3:
@@ -127,7 +187,7 @@ def handle(line):
             drive(l=v if c in ("l", "b") else None, r=v if c in ("r", "b") else None)
             say("{} {} % for {} s".format(c, v, RUN_MS // 1000))
         else:
-            say("unknown: " + line.strip() + "  (l/r/b <-100..100>, s, test, ping)")
+            say("unknown: " + line.strip() + "  (l/r/b <-100..100>, d <l> <r>, s, test, e, ping)")
     except ValueError:
         say("bad number: " + line.strip())
 
