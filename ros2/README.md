@@ -4,11 +4,11 @@ ROS 2 Humble, running on the Jetson.
 
 ## kiesel_description
 
-The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Wheel separation, wheel radius, lidar height (`laser_z`) and the camera (`camera:=mipi` or `zed2i`) are launch arguments, so a robot built differently needs no code change.
+The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Wheel separation, wheel radius, lidar height and rotation (`laser_z`, `laser_yaw`), the camera (`camera:=mipi` or `zed2i`) and the mounting of the IMU (`imu_roll`) are launch arguments, so a robot built differently needs no code change.
 
 ## kiesel_base
 
-- `base_node` turns `/cmd_vel` into motor commands for the Pico (UART, see `firmware/`). Speed limits and the anti-wheelie ramp are in `config/base.yaml`.
+- `base_node` turns `/cmd_vel` into motor commands for the Pico (UART, see `firmware/`). It publishes the wheel odometry on `/odom` (with the TF `odom` → `base_footprint`) and the IMU on `/imu/data`. Speed limits, the anti-wheelie ramp and the encoder counts per wheel turn are in `config/base.yaml`.
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network.
 - `view.launch.py` opens RViz with the lidar scan (`rviz/kiesel.rviz`), also from a PC.
