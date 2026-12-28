@@ -23,6 +23,13 @@ After every change to `main.py`, run step 2 again. MicroPython runs `main.py` on
 | GP10 | STBY |
 | 3V3 OUT, GND | VCC, GND |
 
+| Pico | LSM6DSV16X module (address 0x6A) |
+|---|---|
+| GP2 / GP3 | SCL / SDA |
+| GP5 | CS (high: I2C) |
+| GP6 | INT1 (sensor output, unused) |
+| 3V3 OUT, GND | VCC, GND and SA0 |
+
 ## UART protocol
 
 | | |
@@ -32,4 +39,5 @@ After every change to `main.py`, run step 2 again. MicroPython runs `main.py` on
 | `s` | brake |
 | `test` | each motor forward and back |
 | `e` | encoder counts `enc <left> <right>` (PIO, x4 quadrature, left GP14/15, right GP0/1) |
+| `i` | IMU `imu <qw> <qx> <qy> <qz> <gx> <gy> <gz> <ax> <ay> <az>`: orientation from the chip's own fusion, deg/s, g; in the axes of the chip (mounting: `imu_link` in `kiesel_description`) |
 | `ping`, `?` | answer `pong` / status |

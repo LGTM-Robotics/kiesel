@@ -62,7 +62,7 @@ Generated from [`hardware/wiring/overview.py`](hardware/wiring/overview.py). Pin
 | Single-board computer | NVIDIA Jetson Orin NX on a Seeed A603 carrier (any other SBC, e.g. a Raspberry Pi 5, works too) |
 | Lidar | LDROBOT D500 (STL-19P), 360°, 0.03–12 m, 10 Hz |
 | Camera | IMX219 camera (15-pin CSI) |
-| IMU | TDK ICM-42688-P (6-axis), fused with wheel odometry |
+| IMU | ST LSM6DSV16X (6-axis, on-chip fusion), fused with wheel odometry |
 | Optional | VL53L1X distance sensor (ToF) in the left eye |
 | Speed | ≈ 0.5 m/s |
 
