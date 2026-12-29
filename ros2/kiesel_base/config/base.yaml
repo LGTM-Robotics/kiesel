@@ -6,5 +6,8 @@ kiesel_base:
     max_accel: 2.0            # m/s², anti-wheelie ramp when speeding up forward; 0 = off
     max_brake: 4.0            # m/s², anti-wheelie ramp when braking from reverse; 0 = off
     max_reverse_percent: 50   # reverse speed cap
+    max_cmd_age: 0.3          # s, brake when the newest command is older (Wi-Fi gap or late commands); at 0.6 m/s that is 18 cm
+    accept_cmd_vel: false     # also take plain /cmd_vel, whose age nobody knows: only for programs on the robot itself, e.g. Nav2
+    cmd_timeout: 0.5          # s, for plain /cmd_vel: brake this long after the last one
     counts_per_rev: 1496.0    # encoder counts per wheel turn: 11 PPR x 4 x gear 1:34 (calibrate: push the robot 1 m)
     publish_odom_tf: true     # odom -> base_footprint; switch off when another node (e.g. an EKF) publishes it

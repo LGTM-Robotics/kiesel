@@ -3,13 +3,14 @@
 <package format="3">
   <name>kiesel_base</name>
   <version>0.1.0</version>
-  <description>Kiesel base: /cmd_vel to the microcontroller over a UART text protocol, Xbox controller teleop</description>
+  <description>Kiesel base: drive commands to the microcontroller over a UART text protocol, Xbox controller teleop</description>
   <maintainer email="noreply@example.com">LGTM Robotics</maintainer>
   <license>Apache-2.0</license>
   <url type="repository">https://github.com/LGTM-Robotics/kiesel</url>
   <url type="bugtracker">https://github.com/LGTM-Robotics/kiesel/issues</url>
 
   <exec_depend>rclpy</exec_depend>
+  <exec_depend>builtin_interfaces</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
@@ -17,7 +18,6 @@
   <exec_depend>tf2_ros</exec_depend>
   <exec_depend>kiesel_description</exec_depend>
   <exec_depend>joy</exec_depend>
-  <exec_depend>teleop_twist_joy</exec_depend>
   <exec_depend>ldlidar_stl_ros2</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>launch</exec_depend>

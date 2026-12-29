@@ -16,7 +16,7 @@ setup(
     ],
     install_requires=["setuptools"],
     zip_safe=True,
-    description="Kiesel base: /cmd_vel to the microcontroller over a UART text protocol, Xbox controller teleop",
+    description="Kiesel base: drive commands to the microcontroller over a UART text protocol, Xbox controller teleop",
     license="Apache-2.0",
-    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main"]},
+    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main"]},
 )

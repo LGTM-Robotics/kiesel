@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 # Kiesel base driver: talks to the Pico (firmware/micropython/main.py) over UART.
-# Subscribes /cmd_vel and sends "d <left%> <right%>"; asks for the encoder counts ("e") and the IMU ("i") at the same 50 Hz.
+# Subscribes /cmd_vel_checked and sends "d <left%> <right%>"; asks for the encoder counts ("e") and the IMU ("i") at the same 50 Hz.
 # Publishes /odom with the TF odom -> base_footprint: distance from the wheels, heading from the IMU, because wheels slip in
 # turns. Without IMU data the wheels give the heading too (warning in the log). /odom/wheel is from the wheels alone, for
 # comparison or as input of an EKF. /imu/data is in the axes of the IMU chip: how the
 # module is mounted is the imu_link joint of the robot model, taken from /tf_static.
-# Stop on key release: teleop_twist_keyboard sends nothing when a key is released, only key repeats while it is held.
-# Once repeats arrive (gaps < REPEAT_GAP), a gap of TIMEOUT_REPEAT means "released"; before the first repeat (keyboard
-# repeat delay, 500 ms by default) TIMEOUT_FIRST applies.
+# Old commands are dangerous: Wi-Fi can hold them back for seconds and then deliver them, and the robot drives into a wall. So
+# this node sends a beat with its own time (/base/beat, 50 Hz), and whoever drives the robot returns the newest beat with every
+# command (/cmd_vel_checked, see teleop_node.py). A command counts only until max_cmd_age after its beat, then the robot brakes.
+# Only this node's clock matters, and it brakes whichever direction of the connection hangs.
+# Only one drives at a time: every sender puts its name into the command (header.frame_id), the first one keeps the wheel until it
+# has been silent for DRIVER_HOLD, all others are ignored meanwhile.
+# Plain /cmd_vel says nothing about its age. It is ignored unless accept_cmd_vel is set, for programs on the robot itself (Nav2),
+# and even then the controller goes first.
 # Speed 0 brakes actively. The Pico also brakes after 0.3 s without commands from this node.
 # Anti-wheelie: the caster is in front, so any change that pushes the robot forward (speeding up forward, braking
 # from reverse) is ramped (max_accel, max_brake); changes that push it backward onto the caster happen at once.
@@ -17,18 +22,16 @@ import rclpy
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rcl_interfaces.msg import ParameterDescriptor
-from geometry_msgs.msg import TransformStamped, Twist
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import TransformStamped, Twist, TwistStamped
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
 from tf2_msgs.msg import TFMessage
 from tf2_ros import TransformBroadcaster
 
-REPEAT_GAP = 0.1                                # s, gaps shorter than this = stream (key repeat ~30 ms, joy 50 ms)
-TIMEOUT_REPEAT = 0.15                           # s, stop this long after the last message of a stream (> REPEAT_GAP)
 DT = 0.02                                       # s, 50 Hz to the Pico
 PICO_TIMEOUT = 0.3                              # s, the Pico brakes by itself after this long without commands
-TIMEOUT_FIRST = 0.6                             # s, wait for the keyboard repeat to start (default repeat delay 500 ms: a tap moves ~0.6 s)
-
+DRIVER_HOLD = 1.0                               # s without a command before somebody else may drive
 ANSWER_TIMEOUT = 0.06                           # s, ask the Pico again when an answer got lost
 ENC_GAP = 0.5                                   # s without encoder counts: the Pico may have restarted, use them only if they fit
 ENC_LOST = 2.0                                  # s without encoder counts: start from the new counts
@@ -75,6 +78,8 @@ class SimpleBase(Node):
         to_step = lambda a: a / self.max_wheel * 100 * DT if a > 0 else float("inf")   # m/s² -> % per tick
         self.step = to_step(num("max_accel", 2.0))                      # speeding up forward; 0 = no ramp
         self.brake_step = to_step(num("max_brake", 4.0))                # braking from reverse; 0 = no ramp
+        self.max_age = num("max_cmd_age", 0.3)      # s, a command counts this long after the beat it carries
+        self.cmd_timeout = num("cmd_timeout", 0.5)  # s, only for plain /cmd_vel: brake this long after the last one
         self.per_count = 2 * math.pi * wheel_r / num("counts_per_rev", 1496.0)   # m per encoder count
         self.x = self.y = self.yaw = 0.0            # fused: distance from the wheels, heading from the IMU
         self.wheel = (0.0, 0.0, 0.0)                # x, y, yaw from the wheels alone
@@ -103,17 +108,20 @@ class SimpleBase(Node):
         a[2] |= termios.CLOCAL | termios.CREAD
         a[2] &= ~termios.CRTSCTS                    # no hardware flow control (RTS/CTS are not wired)
         termios.tcsetattr(self.fd, termios.TCSANOW, a)
-        self.cmd = (0, 0)                           # target from /cmd_vel, %
+        self.cmd = (0, 0)                           # target, %
         self.out = [0.0, 0.0]                       # ramped output, %
         self.last_tick = time.monotonic()
-        self.last = time.monotonic()                # monotonic: a system clock jump must not disable the timeout
-        self.repeating = False
-        # Best effort, newest only: after a Wi-Fi dropout a reliable subscription gets the missed commands delivered late,
-        # so the robot would still drive after the stick is released. A reliable publisher still connects.
-        self.create_subscription(Twist, "cmd_vel", self.on_cmd, QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+        self.expires = self.newest = 0.0            # when the target ends, beat of the newest command; monotonic: the system clock may jump
+        self.driver, self.driver_until = None, 0.0  # who drives, and until when nobody else may
+        newest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)   # never send or deliver anything again later
+        self.beat_pub = self.create_publisher(Time, "base/beat", newest)
+        # Room for several commands: with only one, that of an ignored sender could push out the driver's before it is read
+        self.create_subscription(TwistStamped, "cmd_vel_checked", self.on_checked, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
+        if self.declare_parameter("accept_cmd_vel", False).value:
+            self.create_subscription(Twist, "cmd_vel", self.on_cmd, newest)
         self.create_subscription(TFMessage, "/tf_static", self.on_static, QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(DT, self.tick)
-        self.get_logger().info("listening on /cmd_vel, sending to %s (track %.3f m, max %.2f m/s)" % (self.dev, self.track, self.max_wheel))
+        self.get_logger().info("listening on /cmd_vel_checked, sending to %s (track %.3f m, max %.2f m/s)" % (self.dev, self.track, self.max_wheel))
 
     def resume(self):
         """Go on from the last pose if launch restarted this node alone: a jump back to 0 would ruin the map of a running SLAM."""
@@ -146,20 +154,32 @@ class SimpleBase(Node):
                 if mount != self.mount:
                     self.mount, self.offset = mount, None
 
+    def on_checked(self, msg):
+        beat = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        now = time.monotonic()
+        age, sender = now - beat, msg.header.frame_id
+        if not 0 <= age < self.max_age:             # < 0: from before a reboot
+            self.get_logger().warn("command is %.1f s old, ignored" % age, throttle_duration_sec=1.0)
+        elif sender != self.driver and now < self.driver_until:
+            self.get_logger().warn("%s is driving, command of %s ignored" % (self.driver, sender), throttle_duration_sec=1.0)
+        elif beat >= self.newest:                   # not overtaken by a newer one
+            self.newest, self.driver, self.driver_until = beat, sender, now + DRIVER_HOLD
+            self.drive(msg.twist, beat + self.max_age)
+
     def on_cmd(self, msg):
-        v, w = msg.linear.x, msg.angular.z
+        now = time.monotonic()
+        if now > self.driver_until:                 # else somebody has the controller in the hand
+            self.drive(msg, now + self.cmd_timeout)
+
+    def drive(self, twist, expires):
+        v, w = twist.linear.x, twist.angular.z
         if not (math.isfinite(v) and math.isfinite(w)):
             v = w = 0.0                             # NaN/inf would otherwise end up as full speed
-            self.get_logger().warn("non-finite /cmd_vel, stopping", throttle_duration_sec=1.0)
+            self.get_logger().warn("non-finite command, stopping", throttle_duration_sec=1.0)
         v = max(v, -self.max_back)                  # reverse slower: shorter (ramped) stop from reverse
         vl, vr = v - w * self.track / 2, v + w * self.track / 2
         pct = lambda x: int(max(-self.max_pct, min(self.max_pct, x / self.max_wheel * 100)))
-        now = time.monotonic()
-        gap = now - self.last
-        self.repeating = gap < REPEAT_GAP or (self.repeating and gap < TIMEOUT_REPEAT)   # one lost message does not end a stream
-        self.get_logger().debug("cmd_vel gap %.3f s" % gap)
-        self.cmd = (pct(vl), pct(vr))
-        self.last = now
+        self.cmd, self.expires = (pct(vl), pct(vr)), expires
 
     def send(self, data):
         """Write one line; on UART trouble log and drop it (the Pico brakes by itself after 0.3 s)."""
@@ -183,9 +203,9 @@ class SimpleBase(Node):
             self.out = [0.0, 0.0]                   # we stalled, so the Pico has braked: ramp up again from 0
         self.last_tick = now
         self.receive()                              # answers to the requests of the previous tick
-        timeout = TIMEOUT_REPEAT if self.repeating else TIMEOUT_FIRST
-        if now - self.last > timeout:
-            self.cmd = (0, 0)                       # no /cmd_vel (key released, node gone) -> brake
+        self.beat_pub.publish(Time(sec=int(now), nanosec=int(now % 1 * 1e9)))
+        if now > self.expires:
+            self.cmd = (0, 0)                       # no command or only old ones -> brake
         d = [t - o for t, o in zip(self.cmd, self.out)]
         push = (d[0] + d[1]) / 2                    # forward push on the whole robot, % per tick
         limit = self.brake_step if self.out[0] + self.out[1] < 0 else self.step   # going backward: braking
