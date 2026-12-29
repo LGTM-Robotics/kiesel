@@ -1,22 +1,26 @@
 #!/usr/bin/env python3
 # Kiesel base driver: talks to the Pico (firmware/micropython/main.py) over UART.
 # Subscribes /cmd_vel and sends "d <left%> <right%>"; asks for the encoder counts ("e") and the IMU ("i") at the same 50 Hz.
-# Publishes /odom (wheel odometry) with the TF odom -> base_footprint, and /imu/data in the axes of the IMU chip: how the
-# module is mounted is the imu_link joint of the robot model.
+# Publishes /odom with the TF odom -> base_footprint: distance from the wheels, heading from the IMU, because wheels slip in
+# turns. Without IMU data the wheels give the heading too (warning in the log). /odom/wheel is from the wheels alone, for
+# comparison or as input of an EKF. /imu/data is in the axes of the IMU chip: how the
+# module is mounted is the imu_link joint of the robot model, taken from /tf_static.
 # Stop on key release: teleop_twist_keyboard sends nothing when a key is released, only key repeats while it is held.
 # Once repeats arrive (gaps < REPEAT_GAP), a gap of TIMEOUT_REPEAT means "released"; before the first repeat (keyboard
-# repeat delay, 500 ms by default) TIMEOUT_FIRST applies. Speed 0 brakes actively. The Pico also brakes after 0.3 s without commands.
+# repeat delay, 500 ms by default) TIMEOUT_FIRST applies.
+# Speed 0 brakes actively. The Pico also brakes after 0.3 s without commands from this node.
 # Anti-wheelie: the caster is in front, so any change that pushes the robot forward (speeding up forward, braking
 # from reverse) is ramped (max_accel, max_brake); changes that push it backward onto the caster happen at once.
 # Run: ros2 run kiesel_base base_node [--ros-args -p port:=/dev/ttyTHS1]  (or via launch/teleop.launch.py)
-import math, os, select, termios, time, tty
+import json, math, os, select, termios, time, tty
 import rclpy
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rcl_interfaces.msg import ParameterDescriptor
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
+from tf2_msgs.msg import TFMessage
 from tf2_ros import TransformBroadcaster
 
 REPEAT_GAP = 0.1                                # s, gaps shorter than this = stream (key repeat ~30 ms, joy 50 ms)
@@ -26,7 +30,12 @@ PICO_TIMEOUT = 0.3                              # s, the Pico brakes by itself a
 TIMEOUT_FIRST = 0.6                             # s, wait for the keyboard repeat to start (default repeat delay 500 ms: a tap moves ~0.6 s)
 
 ANSWER_TIMEOUT = 0.06                           # s, ask the Pico again when an answer got lost
-ENC_GAP = 0.5                                   # s without encoder counts: start from the new counts, the Pico may have restarted
+ENC_GAP = 0.5                                   # s without encoder counts: the Pico may have restarted, use them only if they fit
+ENC_LOST = 2.0                                  # s without encoder counts: start from the new counts
+YAW_DOUBT = 0.15                                # rad, a second reading must confirm when IMU and wheels differ by more in one step
+IMU_RESTART = 2                                 # answers without data in a row: the sensor starts again; a single one is a read error
+STATE = "/dev/shm/kiesel_odom_%s.json"          # pose for a restart of this node alone, in RAM: written at every step
+IMU_GAP = 1.0                                   # s without an IMU heading before the log warns
 G = 9.80665                                     # m/s² per g
 
 
@@ -34,6 +43,21 @@ def diag(*values):
     """Diagonal covariance matrix as the flat list ROS wants."""
     n = len(values)
     return [float(values[i // n]) if i % (n + 1) == 0 else 0.0 for i in range(n * n)]
+
+
+def yaw_on_robot(q, m):
+    """Heading of the robot from the IMU quaternion q (chip -> world) and the mounting m (chip -> robot), both (w, x, y, z)."""
+    w, x, y, z = q
+    a, b, c, d = m[0], -m[1], -m[2], -m[3]      # inverse of the mounting
+    w, x, y, z = (w * a - x * b - y * c - z * d, w * b + x * a + y * d - z * c,
+                  w * c - x * d + y * a + z * b, w * d + x * c - y * b + z * a)
+    return math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+
+
+def moved(pose, ds, turn):
+    """Pose (x, y, yaw) after driving ds while turning."""
+    x, y, yaw = pose
+    return x + ds * math.cos(yaw + turn / 2), y + ds * math.sin(yaw + turn / 2), math.remainder(yaw + turn, 2 * math.pi)
 
 
 class SimpleBase(Node):
@@ -52,13 +76,24 @@ class SimpleBase(Node):
         self.step = to_step(num("max_accel", 2.0))                      # speeding up forward; 0 = no ramp
         self.brake_step = to_step(num("max_brake", 4.0))                # braking from reverse; 0 = no ramp
         self.per_count = 2 * math.pi * wheel_r / num("counts_per_rev", 1496.0)   # m per encoder count
-        self.x = self.y = self.yaw = 0.0
+        self.x = self.y = self.yaw = 0.0            # fused: distance from the wheels, heading from the IMU
+        self.wheel = (0.0, 0.0, 0.0)                # x, y, yaw from the wheels alone
         self.enc = None                             # last accepted (left, right, time) from the Pico
         self.jump = None                            # implausible counts, used only if the next ones confirm them
+        self.mount = None                           # orientation of imu_link on the robot (w, x, y, z); None = wheels only
+        self.imu_yaw = None                         # heading by the IMU for the current request
+        self.imu_at = time.monotonic()              # when the IMU last gave a heading
+        self.offset = None                          # odometry heading - IMU heading; None = align again
+        self.doubt = None                           # (IMU heading, time) that did not fit the wheels, until the next one confirms it
+        self.no_data = 0                            # answers without IMU data in a row
+        self.before = None                          # last (left, right, time) before a restart of this node
+        self.state = STATE % os.path.basename(self.dev)
+        self.resume()
         self.waiting = set()                        # answers still to come; one request at a time, so each gets its own stamp
         self.asked, self.asked_at = self.get_clock().now(), 0.0   # time of that request: ROS stamp, monotonic
         self.rx = b""
         self.odom_pub = self.create_publisher(Odometry, "odom", 10)
+        self.wheel_pub = self.create_publisher(Odometry, "odom/wheel", 10)
         self.imu_pub = self.create_publisher(Imu, "imu/data", 10)
         self.tf = TransformBroadcaster(self) if self.declare_parameter("publish_odom_tf", True).value else None
         self.fd = os.open(self.dev, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
@@ -76,8 +111,40 @@ class SimpleBase(Node):
         # Best effort, newest only: after a Wi-Fi dropout a reliable subscription gets the missed commands delivered late,
         # so the robot would still drive after the stick is released. A reliable publisher still connects.
         self.create_subscription(Twist, "cmd_vel", self.on_cmd, QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT))
+        self.create_subscription(TFMessage, "/tf_static", self.on_static, QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_timer(DT, self.tick)
         self.get_logger().info("listening on /cmd_vel, sending to %s (track %.3f m, max %.2f m/s)" % (self.dev, self.track, self.max_wheel))
+
+    def resume(self):
+        """Go on from the last pose if launch restarted this node alone: a jump back to 0 would ruin the map of a running SLAM."""
+        try:
+            with open(self.state) as f:
+                s = json.load(f)
+            if s["launch"] == os.getppid():   # else everything was started anew: begin at 0
+                self.x, self.y, self.yaw = map(float, s["pose"])
+                self.wheel = tuple(map(float, s["wheel"]))
+                self.mount, self.offset = s["mount"] and tuple(s["mount"]), s["offset"]
+                self.before, self.imu_at = tuple(s["counts"]), -math.inf   # counts and IMU heading have gone on meanwhile
+                self.get_logger().warn("restarted, going on from the last pose")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+
+    def save(self):
+        try:
+            with open(self.state + ".new", "w") as f:
+                json.dump({"launch": os.getppid(), "pose": [self.x, self.y, self.yaw], "wheel": self.wheel,
+                           "mount": self.mount, "offset": self.offset, "counts": self.enc}, f)
+            os.replace(self.state + ".new", self.state)
+        except OSError as e:
+            self.get_logger().warn("cannot save the pose: %s" % e, throttle_duration_sec=60.0)
+
+    def on_static(self, msg):
+        for t in msg.transforms:                    # imu_link is fixed directly to base_link, which has the axes of base_footprint
+            if t.child_frame_id == "imu_link" and t.header.frame_id == "base_link":
+                q = t.transform.rotation
+                mount = (q.w, q.x, q.y, q.z)
+                if mount != self.mount:
+                    self.mount, self.offset = mount, None
 
     def on_cmd(self, msg):
         v, w = msg.linear.x, msg.angular.z
@@ -127,9 +194,9 @@ class SimpleBase(Node):
         if not self.send(b"d %d %d\r\n" % (round(self.out[0]), round(self.out[1]))):
             self.out = [0.0, 0.0]                   # the Pico may brake on its own now
         if not self.waiting or now - self.asked_at > ANSWER_TIMEOUT:
-            self.waiting = {b"enc", b"imu"}
+            self.waiting, self.imu_yaw = {b"enc", b"imu"}, None
             self.asked, self.asked_at = self.get_clock().now(), time.monotonic()
-            self.send(b"e\r\ni\r\n")
+            self.send(b"i\r\ne\r\n")                # IMU first: its heading goes into the odometry of the same request
 
     def receive(self):
         try:
@@ -141,7 +208,7 @@ class SimpleBase(Node):
         for line in lines:
             p = line.split()
             if p[-1:] == [b"ready"]:                # boot message: the counts start at 0 again
-                self.enc = self.jump = None
+                self.enc = self.jump = self.offset = None
                 continue
             kind = p[0].rstrip(b":") if p else b""
             if kind not in self.waiting:            # other output, or a late second answer
@@ -153,6 +220,9 @@ class SimpleBase(Node):
                 elif p[0] == b"imu" and len(p) == 11:
                     self.on_imu([float(v) for v in p[1:]])
                 elif p[0] == b"imu:":
+                    self.no_data += 1
+                    if self.no_data >= IMU_RESTART:
+                        self.offset = None          # its heading starts at 0 again
                     self.get_logger().warn("the Pico gets no IMU data", throttle_duration_sec=30.0)
             except ValueError:                      # garbled line
                 pass
@@ -161,33 +231,71 @@ class SimpleBase(Node):
         """Could the wheels have turned from counts a to counts b in that time?"""
         return max(abs(b[0] - a[0]), abs(b[1] - a[1])) * self.per_count <= 2 * self.max_wheel * (b[2] - a[2] + DT)
 
+    def step_of(self, a, b):
+        """Distance and turn between the counts a and b."""
+        dl, dr = (b[0] - a[0]) * self.per_count, (b[1] - a[1]) * self.per_count
+        return (dl + dr) / 2, (dr - dl) / self.track
+
+    def from_zero(self, a, b):
+        """Do counts b look like a new start from 0 rather than going on from a?"""
+        return max(abs(b[0]), abs(b[1])) < max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+
+    def turned(self, wheels):
+        """Change of the heading: by the IMU if it answered, else by the wheels."""
+        now = self.asked_at
+        if self.imu_yaw is None:
+            if now - self.imu_at > IMU_GAP:
+                self.get_logger().warn("no heading from the IMU, /odom uses the wheels alone", throttle_duration_sec=10.0)
+            return wheels                           # one missing answer is corrected by the next one
+        if self.offset is not None:
+            imu = math.remainder(self.imu_yaw + self.offset - self.yaw, 2 * math.pi)
+            differs = lambda a, b: abs(math.remainder(a - b, 2 * math.pi)) > YAW_DOUBT
+            first, self.doubt = self.doubt, None
+            if differs(imu, wheels):
+                if first is None or differs(self.imu_yaw, first[0]):   # maybe a garbled digit: the next one must say the same
+                    self.doubt = (self.imu_yaw, now)
+                    return wheels
+                since = first[1] - self.imu_at      # confirmed: missed answers or slipping wheels, or has the IMU started again?
+            else:
+                since = math.inf
+            if abs(imu) < 4 * self.max_wheel / self.track * since:   # twice the fastest turn
+                self.imu_at = now
+                return imu
+            self.get_logger().warn("IMU heading jumped, aligned again", throttle_duration_sec=1.0)
+        self.imu_at = now
+        self.offset = self.yaw + wheels - self.imu_yaw
+        return wheels
+
     def on_encoders(self, left, right):
         new, last = (left, right, self.asked_at), self.enc
-        if last is None or new[2] - last[2] > ENC_GAP:
+        gap = new[2] - last[2] if last else math.inf
+        if gap > ENC_LOST or (gap > ENC_GAP and (not self.plausible(last, new) or self.from_zero(last, new))):
             self.enc, self.jump = new, None
+            b, self.before = self.before, None
+            if b and self.plausible(b, new) and not self.from_zero(b, new):   # only this node has restarted: how far did it roll?
+                ds, turn = self.step_of(b, new)
+                self.wheel = moved(self.wheel, ds, turn)
+                self.x, self.y, self.yaw = moved((self.x, self.y, self.yaw), ds, self.turned(turn))
+            else:
+                self.offset = None                  # the Pico has restarted too, and with it the IMU
             return
         if not self.plausible(last, new):           # garbled digits or a restart: keep the old counts until confirmed
             self.get_logger().warn("encoder jump, ignored", throttle_duration_sec=1.0)
             if self.jump and self.plausible(self.jump, new):
-                self.enc, self.jump = new, None
+                self.enc = new                      # the Pico has restarted, so the IMU heading starts at 0 again too
+                self.jump = self.offset = None
             else:
                 self.jump = new
             return
         self.enc, self.jump = new, None
         dt = new[2] - last[2]
-        dl, dr = (left - last[0]) * self.per_count, (right - last[1]) * self.per_count
-        ds, dyaw = (dl + dr) / 2, (dr - dl) / self.track
-        self.x += ds * math.cos(self.yaw + dyaw / 2)
-        self.y += ds * math.sin(self.yaw + dyaw / 2)
-        self.yaw = math.remainder(self.yaw + dyaw, 2 * math.pi)
-        o = Odometry()
-        o.header.stamp = self.asked.to_msg()
-        o.header.frame_id, o.child_frame_id = "odom", "base_footprint"
-        o.pose.pose.position.x, o.pose.pose.position.y = self.x, self.y
-        o.pose.pose.orientation.z, o.pose.pose.orientation.w = math.sin(self.yaw / 2), math.cos(self.yaw / 2)
-        o.twist.twist.linear.x, o.twist.twist.angular.z = ds / dt, dyaw / dt
-        o.pose.covariance = diag(0.01, 0.01, 1e6, 1e6, 1e6, 0.05)          # rough: z, roll and pitch are not measured
-        o.twist.covariance = diag(0.001, 0.001, 1e6, 1e6, 1e6, 0.02)       # vy = 0 holds for a differential drive
+        ds, turn = self.step_of(last, new)
+        self.wheel = moved(self.wheel, ds, turn)
+        self.wheel_pub.publish(self.odometry(self.wheel, ds / dt, turn / dt))
+        turn = self.turned(turn)
+        self.x, self.y, self.yaw = moved((self.x, self.y, self.yaw), ds, turn)
+        self.save()
+        o = self.odometry((self.x, self.y, self.yaw), ds / dt, turn / dt)
         self.odom_pub.publish(o)
         if self.tf:
             t = TransformStamped(header=o.header, child_frame_id=o.child_frame_id)
@@ -195,7 +303,21 @@ class SimpleBase(Node):
             t.transform.rotation = o.pose.pose.orientation
             self.tf.sendTransform(t)
 
+    def odometry(self, pose, v, w):
+        o = Odometry()
+        o.header.stamp = self.asked.to_msg()
+        o.header.frame_id, o.child_frame_id = "odom", "base_footprint"
+        o.pose.pose.position.x, o.pose.pose.position.y = pose[:2]
+        o.pose.pose.orientation.z, o.pose.pose.orientation.w = math.sin(pose[2] / 2), math.cos(pose[2] / 2)
+        o.twist.twist.linear.x, o.twist.twist.angular.z = v, w
+        o.pose.covariance = diag(0.01, 0.01, 1e6, 1e6, 1e6, 0.05)          # rough: z, roll and pitch are not measured
+        o.twist.covariance = diag(0.001, 0.001, 1e6, 1e6, 1e6, 0.02)       # vy = 0 holds for a differential drive
+        return o
+
     def on_imu(self, v):
+        if abs(math.hypot(*v[:4]) - 1) > 0.01:      # garbled digits
+            return
+        self.no_data = 0
         m = Imu()
         m.header.stamp, m.header.frame_id = self.asked.to_msg(), "imu_link"
         q, g, a = m.orientation, m.angular_velocity, m.linear_acceleration
@@ -206,6 +328,8 @@ class SimpleBase(Node):
         m.angular_velocity_covariance = diag(1e-4, 1e-4, 1e-4)
         m.linear_acceleration_covariance = diag(0.01, 0.01, 0.01)
         self.imu_pub.publish(m)
+        if self.mount:
+            self.imu_yaw = yaw_on_robot(v[:4], self.mount)
 
     def close(self):
         self.send(b"s\r\n")
