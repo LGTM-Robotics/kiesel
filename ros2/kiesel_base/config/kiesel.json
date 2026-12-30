@@ -1,0 +1,169 @@
+{
+  "configById": {
+    "3D!kiesel": {
+      "foxglovePanelTitle": "Map",
+      "followMode": "follow-pose",
+      "followTf": "base_link",
+      "cameraState": {
+        "perspective": false,
+        "distance": 9,
+        "phi": 0,
+        "thetaOffset": 90,
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.05,
+        "far": 500
+      },
+      "scene": {
+        "transforms": {
+          "labelSize": 0.05,
+          "axisScale": 0.3
+        }
+      },
+      "transforms": {
+        "frame:laser": {
+          "visible": false
+        },
+        "frame:imu_link": {
+          "visible": false
+        },
+        "frame:camera_link": {
+          "visible": false
+        },
+        "frame:zed_camera_link": {
+          "visible": false
+        }
+      },
+      "topics": {
+        "/map": {
+          "visible": true,
+          "colorMode": "map"
+        },
+        "/scan_deskewed": {
+          "visible": true,
+          "pointSize": 5,
+          "colorMode": "flat",
+          "flatColor": "#ff7a00ff"
+        },
+        "/scan": {
+          "visible": false,
+          "pointSize": 4,
+          "colorMode": "flat",
+          "flatColor": "#c800ffff"
+        },
+        "/robot_description": {
+          "visible": true
+        }
+      },
+      "layers": {
+        "grid": {
+          "layerId": "foxglove.Grid",
+          "instanceId": "grid",
+          "label": "Grid",
+          "visible": true,
+          "frameId": "map",
+          "size": 20,
+          "divisions": 20,
+          "lineWidth": 1,
+          "color": "#8080804d",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      "publish": {
+        "type": "pose_estimate",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26
+      },
+      "imageMode": {}
+    },
+    "Image!left": {
+      "foxglovePanelTitle": "Camera",
+      "imageMode": {
+        "imageTopic": "/camera/left/video"
+      },
+      "cameraState": {},
+      "followMode": "follow-pose",
+      "scene": {},
+      "transforms": {},
+      "topics": {},
+      "layers": {},
+      "publish": {}
+    },
+    "Plot!speed": {
+      "foxglovePanelTitle": "Speed",
+      "paths": [
+        {
+          "value": "/odom/wheel.twist.twist.linear.x",
+          "label": "speed (m/s)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/cmd_vel_checked.twist.linear.x",
+          "label": "command (m/s)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        },
+        {
+          "value": "/odom.twist.twist.angular.z",
+          "label": "turn (rad/s)",
+          "enabled": true,
+          "timestampMethod": "receiveTime"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "top",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 20
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {},
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": "3D!kiesel",
+    "second": {
+      "direction": "column",
+      "first": "Image!left",
+      "second": "Plot!speed",
+      "splitPercentage": 55
+    },
+    "splitPercentage": 62
+  }
+}

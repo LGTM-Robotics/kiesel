@@ -14,6 +14,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network. Only one computer drives at a time: another one can take over after 1 s of silence.
 - `slam.launch.py` builds a map with slam_toolbox while driving. Bringup starts it too with `slam:=true`.
 - `view.launch.py` opens RViz with the lidar scan and the map (`rviz/kiesel.rviz`), also from a PC. With `frame:=map` the map stands still and the robot moves.
+- Foxglove works too, on any computer without ROS: start the bridge with `foxglove:=true`, open the connection `ws://<robot>:8765` and import `kiesel_base/config/kiesel.json` (map, lidar, camera, speed). It is for watching only and has no password: everybody in the network can see the camera.
 - `record.sh` records a drive on the robot into `~/bags/kiesel_<date>_<time>/`: the topics as a rosbag and, with the ZED 2i, the left and right image as AV1 (compressed by the video chip of the Jetson) and the depth as PNG, together about 5 MB/s (`ros2 run kiesel_base record.sh`, Ctrl+C stops). `--svo` adds an SVO2 file for the ZED SDK.
 
 ```
