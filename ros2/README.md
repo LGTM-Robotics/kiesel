@@ -14,6 +14,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network. Only one computer drives at a time: another one can take over after 1 s of silence.
 - `slam.launch.py` builds a map with slam_toolbox while driving. Bringup starts it too with `slam:=true`.
 - `view.launch.py` opens RViz with the lidar scan and the map (`rviz/kiesel.rviz`), also from a PC. With `frame:=map` the map stands still and the robot moves.
+- `record.sh` records a drive on the robot into `~/bags/kiesel_<date>_<time>/`: the topics as a rosbag and, with the ZED 2i, the left and right image as AV1 (compressed by the video chip of the Jetson) and the depth as PNG, together about 5 MB/s (`ros2 run kiesel_base record.sh`, Ctrl+C stops). `--svo` adds an SVO2 file for the ZED SDK.
 
 ```
 mkdir -p ~/kiesel_ws/src && cp -r ros2/kiesel_base ros2/kiesel_description ~/kiesel_ws/src/
@@ -26,6 +27,6 @@ ros2 launch kiesel_base bringup.launch.py
 
 To start it at boot, install `systemd/kiesel.service` (instructions inside). Launch arguments for your robot go into `~/kiesel.env`, e.g. `KIESEL_LAUNCH_ARGS="wheel_separation:=0.172 camera:=zed2i"`. `journalctl -u kiesel -f` shows the log.
 
-ZED 2i (Jetson only): install the [ZED SDK 5.2](https://www.stereolabs.com/developers/release) for your JetPack, then `vcs import ~/kiesel_ws/src < ros2/zed.repos` before `rosdep install`. The first start downloads the camera calibration and optimizes the depth model (about 6 min).
+ZED 2i (Jetson only): install the [ZED SDK 5.2](https://www.stereolabs.com/developers/release) for your JetPack, then `vcs import ~/kiesel_ws/src < ros2/zed.repos` before `rosdep install`. The camera recording also needs `sudo apt install python3-gst-1.0 gir1.2-gst-plugins-base-1.0`. The first start downloads the camera calibration and optimizes the depth model (about 6 min). Over Wi-Fi, watch `/camera/left/video` (AV1, about 0.6 MB/s) in Foxglove; the raw images are too much for it.
 
 Your user needs to be in the `dialout` and `input` groups. JetPack ships without the `xpad` driver, and its `cp210x` (lidar USB adapter) does not load, so on the Jetson both modules have to be built yourself.

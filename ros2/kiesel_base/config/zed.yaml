@@ -5,3 +5,5 @@
         general:
             grab_resolution: 'HD720'
             pub_resolution: 'NATIVE'    # publish the full 1280x720 (the wrapper default halves it)
+        video:
+            publish_left_right: true    # the right image too, for recordings (scripts/record.sh)

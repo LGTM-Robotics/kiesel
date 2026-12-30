@@ -49,4 +49,10 @@ def generate_launch_description():
                                  launch_arguments={"camera_model": "zed2i", "namespace": "camera", "publish_tf": "false", "publish_map_tf": "false",
                                                    "ros_params_override_path": os.path.join(share, "config", "zed.yaml")}.items(),
                                  condition=LaunchConfigurationEquals("camera", "zed2i")),
+        # Compressed images for recordings (scripts/record.sh) and for watching over Wi-Fi; they do nothing while nobody listens
+        *[Node(package="kiesel_base", executable="video_node", name="video_" + side, namespace="camera", respawn=True, respawn_delay=3.0,
+               remappings=[("image", "zed/%s/color/rect/image" % side), ("video", side + "/video")],
+               condition=LaunchConfigurationEquals("camera", "zed2i")) for side in ("left", "right")],
+        Node(package="kiesel_base", executable="depth_png_node", name="depth_png", namespace="camera", respawn=True, respawn_delay=3.0,
+             remappings=[("image", "zed/depth/depth_registered")], condition=LaunchConfigurationEquals("camera", "zed2i")),
     ])

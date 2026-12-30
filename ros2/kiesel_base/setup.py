@@ -13,10 +13,12 @@ setup(
         ("share/" + package_name + "/config", glob("config/*.yaml")),
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
         ("share/" + package_name + "/rviz", glob("rviz/*.rviz")),
+        ("lib/" + package_name, glob("scripts/*.sh")),          # ros2 run kiesel_base record.sh
     ],
     install_requires=["setuptools"],
     zip_safe=True,
     description="Kiesel base: drive commands to the microcontroller over a UART text protocol, Xbox controller teleop",
     license="Apache-2.0",
-    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main", "scan_node = kiesel_base.scan_node:main"]},
+    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main", "scan_node = kiesel_base.scan_node:main",
+                                      "video_node = kiesel_base.video_node:main", "depth_png_node = kiesel_base.depth_png_node:main"]},
 )

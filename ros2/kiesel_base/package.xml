@@ -21,6 +21,11 @@
   <exec_depend>kiesel_description</exec_depend>
   <exec_depend>joy</exec_depend>
   <exec_depend>ldlidar_stl_ros2</exec_depend>
+  <exec_depend>foxglove_msgs</exec_depend>
+  <exec_depend>python3-gi</exec_depend>
+  <exec_depend>python3-pil</exec_depend>
+  <exec_depend>ros2bag</exec_depend>
+  <exec_depend>rosbag2_storage_mcap</exec_depend>
   <exec_depend>slam_toolbox</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>launch</exec_depend>
