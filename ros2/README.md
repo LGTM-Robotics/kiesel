@@ -12,7 +12,8 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `scan_node` prepares the lidar for SLAM: `/scan` → `/scan_deskewed`. It removes the distortion from the robot's motion during one turn of the lidar and gives every scan the same number of points.
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network. Only one computer drives at a time: another one can take over after 1 s of silence.
-- `view.launch.py` opens RViz with the lidar scan (`rviz/kiesel.rviz`), also from a PC.
+- `slam.launch.py` builds a map with slam_toolbox while driving. Bringup starts it too with `slam:=true`.
+- `view.launch.py` opens RViz with the lidar scan and the map (`rviz/kiesel.rviz`), also from a PC. With `frame:=map` the map stands still and the robot moves.
 
 ```
 mkdir -p ~/kiesel_ws/src && cp -r ros2/kiesel_base ros2/kiesel_description ~/kiesel_ws/src/

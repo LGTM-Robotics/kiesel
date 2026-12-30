@@ -25,6 +25,7 @@ def generate_launch_description():
         DeclareLaunchArgument("wheel_radius", default_value="0.0335", description="m"),
         DeclareLaunchArgument("laser_z", default_value="0.122", description="m, laser plane above the floor"),
         DeclareLaunchArgument("laser_yaw", default_value="0", description="rad, mounting of the lidar (0 = zero direction forward)"),
+        DeclareLaunchArgument("slam", default_value="false", description="build a map while driving"),
         DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
         DeclareLaunchArgument("imu_roll", default_value="0", description="rad, mounting of the IMU (0 = chip side up)"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(description, "launch", "description.launch.py")),
@@ -40,6 +41,8 @@ def generate_launch_description():
              respawn=True, respawn_delay=3.0),
         Node(package="kiesel_base", executable="scan_node", name="scan_node", condition=IfCondition(LaunchConfiguration("lidar")),
              respawn=True, respawn_delay=3.0),   # /scan -> /scan_deskewed for SLAM
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "slam.launch.py")),
+                                 condition=IfCondition(LaunchConfiguration("slam"))),
         # ZED topics under /camera/zed/..., its own frames below zed_camera_link; no odom TF until we decide on the odometry source
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
                                      [FindPackageShare("zed_wrapper"), "launch", "zed_camera.launch.py"])),

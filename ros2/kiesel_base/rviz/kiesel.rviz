@@ -13,6 +13,25 @@ Visualization Manager:
       Color: 160; 160; 164
       Alpha: 0.5
       Value: true
+    - Class: rviz_default_plugins/Map
+      Name: Map
+      Enabled: true
+      Topic:
+        Value: /map                 # only with slam:=true
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Update Topic:
+        Value: /map_updates
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Color Scheme: map
+      Alpha: 0.7
+      Draw Behind: true
+      Value: true
     - Class: rviz_default_plugins/TF
       Name: TF
       Enabled: true
