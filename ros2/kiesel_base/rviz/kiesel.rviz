@@ -39,7 +39,7 @@ Visualization Manager:
       Name: Lidar
       Enabled: true
       Topic:
-        Value: /scan
+        Value: /scan_deskewed        # from scan_node: without the distortion from the robot's motion
         Depth: 5
         Durability Policy: Volatile
         History Policy: Keep Last
@@ -55,6 +55,21 @@ Visualization Manager:
       Max Intensity: 255          # the lidar reports intensity as one byte (0-255)
       Decay Time: 0
       Value: true
+    - Class: rviz_default_plugins/LaserScan
+      Name: Lidar raw                  # switch on to compare
+      Enabled: false
+      Topic:
+        Value: /scan
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Best Effort
+      Style: Flat Squares
+      Size (m): 0.03
+      Color Transformer: FlatColor
+      Color: 200; 0; 255
+      Decay Time: 0
+      Value: false
   Enabled: true
   Global Options:
     Fixed Frame: base_link

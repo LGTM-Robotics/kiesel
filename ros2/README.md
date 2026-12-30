@@ -9,6 +9,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 ## kiesel_base
 
 - `base_node` turns drive commands into motor commands for the Pico (UART, see `firmware/`). It takes them on `/cmd_vel_checked`: every command carries the robot's newest `/base/beat` back, so the robot knows its age and brakes when it is older than 0.3 s, e.g. held up on Wi-Fi. Plain `/cmd_vel` is ignored unless `accept_cmd_vel` is set in `config/base.yaml`; use that only for programs on the robot itself, e.g. Nav2. It publishes the odometry on `/odom` (with the TF `odom` → `base_footprint`; distance from the wheels, heading from the IMU), the odometry from the wheels alone on `/odom/wheel` and the IMU on `/imu/data`. Speed limits, the anti-wheelie ramp and the encoder counts per wheel turn are in `config/base.yaml`.
+- `scan_node` prepares the lidar for SLAM: `/scan` → `/scan_deskewed`. It removes the distortion from the robot's motion during one turn of the lidar and gives every scan the same number of points.
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network. Only one computer drives at a time: another one can take over after 1 s of silence.
 - `view.launch.py` opens RViz with the lidar scan (`rviz/kiesel.rviz`), also from a PC.
@@ -16,6 +17,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 ```
 mkdir -p ~/kiesel_ws/src && cp -r ros2/kiesel_base ros2/kiesel_description ~/kiesel_ws/src/
 vcs import ~/kiesel_ws/src < ros2/kiesel.repos
+git -C ~/kiesel_ws/src/ldlidar_stl_ros2 apply "$PWD/ros2/patches/ldlidar_stl_ros2.patch"   # accurate scan time stamps, needed for scan_node
 rosdep install --from-paths ~/kiesel_ws/src --ignore-src -y
 cd ~/kiesel_ws && colcon build && source install/setup.bash
 ros2 launch kiesel_base bringup.launch.py

@@ -38,6 +38,8 @@ def generate_launch_description():
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="lidar",
              parameters=[os.path.join(share, "config", "lidar.yaml")], condition=IfCondition(LaunchConfiguration("lidar")),
              respawn=True, respawn_delay=3.0),
+        Node(package="kiesel_base", executable="scan_node", name="scan_node", condition=IfCondition(LaunchConfiguration("lidar")),
+             respawn=True, respawn_delay=3.0),   # /scan -> /scan_deskewed for SLAM
         # ZED topics under /camera/zed/..., its own frames below zed_camera_link; no odom TF until we decide on the odometry source
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(
                                      [FindPackageShare("zed_wrapper"), "launch", "zed_camera.launch.py"])),

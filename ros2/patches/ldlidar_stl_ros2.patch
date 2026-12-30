@@ -1,0 +1,22 @@
+diff --git a/src/demo.cpp b/src/demo.cpp
+index fe8401d..edc90fd 100644
+--- a/src/demo.cpp
++++ b/src/demo.cpp
+@@ -110,7 +110,7 @@ int main(int argc, char **argv) {
+   rclcpp::Publisher<sensor_msgs::msg::LaserScan>::SharedPtr publisher = 
+       node->create_publisher<sensor_msgs::msg::LaserScan>(topic_name, 10);
+   
+-  rclcpp::WallRate r(10); //10hz
++  rclcpp::WallRate r(500);  // look for a finished turn every 2 ms: the scan is stamped when it is fetched, at 10 Hz the stamp was 0 to 100 ms late
+ 
+   ldlidar::Points2D laser_scan_points;
+   double lidar_scan_freq;
+@@ -122,7 +122,7 @@ int main(int argc, char **argv) {
+         ToLaserscanMessagePublish(laser_scan_points, lidar_scan_freq, setting, node, publisher);
+         break;
+       case ldlidar::LidarStatus::DATA_TIME_OUT:
+-        RCLCPP_ERROR(node->get_logger(), "get ldlidar data is time out, please check your lidar device.");
++        RCLCPP_ERROR_THROTTLE(node->get_logger(), *node->get_clock(), 1000, "get ldlidar data is time out, please check your lidar device.");
+         break;
+       case ldlidar::LidarStatus::DATA_WAIT:
+         break;
