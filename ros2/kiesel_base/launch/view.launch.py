@@ -1,5 +1,6 @@
 # RViz with the lidar scan, the map and the robot frames, from any PC in the same network.
 #   ros2 launch kiesel_base view.launch.py [frame:=map]     frame:=map: the map stands still and the robot moves (needs SLAM).
+# "2D Pose Estimate" works only with frame:=map.
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription

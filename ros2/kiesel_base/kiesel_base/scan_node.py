@@ -2,6 +2,9 @@
 # Prepares the lidar scan for SLAM: /scan -> /scan_deskewed.
 # - Motion undistortion: one turn of the lidar takes 0.1 s, meanwhile the robot moves on. Every point is moved to where the
 #   robot is at the time stamp of the scan, with /odom (heading from the IMU, distance from the wheels).
+# - The robot itself (a cable beside the lidar): points inside its outline become NaN = unknown. Otherwise Nav2 would see an obstacle
+#   inside the robot and never drive. Unknown and not "free": nobody knows what is behind the cable.
+# - Frozen driver: a scan with exactly the same ranges as the last one is dropped, real ones always differ a little.
 # - Fixed number of points: the D500 driver sends 500-506 per turn, slam_toolbox drops scans whose size differs from the first.
 # Timing of the D500 with ldlidar_stl_ros2 (checked on a recorded drive): the stamp is the END of the turn, and the beam at
 # angle a was measured a/2pi of a turn before it (the head turns clockwise, the driver sorts counterclockwise).
@@ -21,6 +24,7 @@ from std_msgs.msg import Header
 from tf2_msgs.msg import TFMessage
 
 TURN = 2 * math.pi
+OWN = 0.115                                     # m from the lidar, the robot reaches that far in every direction (232 mm wide)
 ODOM_GAP = 0.2                                  # s without /odom: do not interpolate across it, base_node may have restarted
 MAX_WAIT = 0.3                                  # s, publish without undistortion when /odom does not reach the scan by then
 
@@ -55,6 +59,7 @@ class ScanNode(Node):
         self.odom = deque(maxlen=100)               # (t, x, y, yaw), 2 s at 50 Hz
         self.scans = deque(maxlen=10)               # waiting for the odometry
         self.mounts = {}                            # frame -> (x, y, yaw) on the robot
+        self.last = None                            # ranges of the last scan
         self.pub = self.create_publisher(LaserScan, "scan_deskewed", 10)
         self.create_subscription(TFMessage, "/tf_static", self.on_static, QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(Odometry, "odom", self.on_odom, 50)
@@ -73,6 +78,11 @@ class ScanNode(Node):
         self.process()
 
     def on_scan(self, msg):
+        ranges = msg.ranges.tobytes()
+        if ranges == self.last:
+            self.get_logger().warn("the lidar repeats itself, scan dropped", throttle_duration_sec=5.0)
+            return
+        self.last = ranges
         self.scans.append(msg)
         self.process()
 
@@ -92,6 +102,8 @@ class ScanNode(Node):
         a = s.angle_min + np.arange(len(r)) * s.angle_increment
         ok = np.isfinite(r) & (r >= s.range_min) & (r <= s.range_max)
         i = np.nan_to_num(np.array(s.intensities, dtype=float)) if len(s.intensities) == len(r) else np.zeros(len(r))
+        own = np.round((a[ok & (r < OWN)] % TURN) / (TURN / self.bins)).astype(int) % self.bins   # it moves along, so before undistorting
+        ok &= r >= OWN
         a, r, i = a[ok], r[ok], i[ok]
         if moving:
             turn = s.scan_time if 0.05 < s.scan_time < 0.2 else 0.1
@@ -108,6 +120,7 @@ class ScanNode(Node):
         far = np.argsort(-r)                        # nearest last: it stays when several points fall into one bin
         bins = np.round((a[far] % TURN) / out.angle_increment).astype(int) % self.bins
         ranges[bins], intensities[bins] = r[far], i[far]
+        ranges[own] = np.nan
         out.ranges, out.intensities = ranges.tolist(), intensities.tolist()
         self.pub.publish(out)
 

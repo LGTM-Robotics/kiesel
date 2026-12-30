@@ -12,7 +12,8 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `scan_node` prepares the lidar for SLAM: `/scan` → `/scan_deskewed`. It removes the distortion from the robot's motion during one turn of the lidar and gives every scan the same number of points.
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. It also works on a PC in the same network. Only one computer drives at a time: another one can take over after 1 s of silence.
-- `slam.launch.py` builds a map with slam_toolbox while driving. Bringup starts it too with `slam:=true`.
+- `slam.launch.py` builds a map with slam_toolbox, or uses a saved one (`map:=`). Bringup starts it too with `slam:=true`.
+- `locate_node` finds the robot in a saved map by itself, also after somebody has put it down elsewhere, and then follows it (`/localized` says whether the pose can be trusted). It compares the lidar scan with the whole map. See `kiesel_base/locate.py`.
 - `view.launch.py` opens RViz with the lidar scan and the map (`rviz/kiesel.rviz`), also from a PC. With `frame:=map` the map stands still and the robot moves.
 - Foxglove works too, on any computer without ROS: start the bridge with `foxglove:=true`, open the connection `ws://<robot>:8765` and import `kiesel_base/config/kiesel.json` (map, lidar, camera, speed). It is for watching only and has no password: everybody in the network can see the camera.
 - `record.sh` records a drive on the robot into `~/bags/kiesel_<date>_<time>/`: the topics as a rosbag and, with the ZED 2i, the left and right image as AV1 (compressed by the video chip of the Jetson) and the depth as PNG, together about 5 MB/s (`ros2 run kiesel_base record.sh`, Ctrl+C stops). `--svo` adds an SVO2 file for the ZED SDK.
@@ -27,6 +28,15 @@ ros2 launch kiesel_base bringup.launch.py
 ```
 
 To start it at boot, install `systemd/kiesel.service` (instructions inside). Launch arguments for your robot go into `~/kiesel.env`, e.g. `KIESEL_LAUNCH_ARGS="wheel_separation:=0.172 camera:=zed2i"`. `journalctl -u kiesel -f` shows the log.
+
+Save a map while SLAM is running (on the robot), and use it next time:
+
+```
+ros2 run kiesel_base save_map ~/maps/flat
+ros2 launch kiesel_base bringup.launch.py slam:=true map:=$HOME/maps/flat
+```
+
+With a saved map the robot finds its place within a few seconds. Where several places look the same it needs to drive or turn a little first, or you show it the place in RViz with "2D Pose Estimate" (`ros2 launch kiesel_base view.launch.py frame:=map`).
 
 ZED 2i (Jetson only): install the [ZED SDK 5.2](https://www.stereolabs.com/developers/release) for your JetPack, then `vcs import ~/kiesel_ws/src < ros2/zed.repos` before `rosdep install`. The camera recording also needs `sudo apt install python3-gst-1.0 gir1.2-gst-plugins-base-1.0`. The first start downloads the camera calibration and optimizes the depth model (about 6 min). Over Wi-Fi, watch `/camera/left/video` (AV1, about 0.6 MB/s) in Foxglove; the raw images are too much for it.
 

@@ -99,6 +99,9 @@ Visualization Manager:
     - Class: rviz_default_plugins/MoveCamera
     - Class: rviz_default_plugins/Select
     - Class: rviz_default_plugins/Measure
+    - Class: rviz_default_plugins/SetInitialPose     # "2D Pose Estimate": where the robot is in a saved map
+      Topic:
+        Value: /initialpose
   Value: true
   Views:
     Current:

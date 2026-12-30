@@ -25,7 +25,8 @@ def generate_launch_description():
         DeclareLaunchArgument("wheel_radius", default_value="0.0335", description="m"),
         DeclareLaunchArgument("laser_z", default_value="0.122", description="m, laser plane above the floor"),
         DeclareLaunchArgument("laser_yaw", default_value="0", description="rad, mounting of the lidar (0 = zero direction forward)"),
-        DeclareLaunchArgument("slam", default_value="false", description="build a map while driving"),
+        DeclareLaunchArgument("slam", default_value="false", description="build a map while driving, or use a saved one (map:=)"),
+        DeclareLaunchArgument("map", default_value="", description="saved map, see slam.launch.py; empty = new map"),
         DeclareLaunchArgument("foxglove", default_value="false", description="Foxglove bridge on port 8765, everybody in the network can watch"),
         DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
         DeclareLaunchArgument("imu_roll", default_value="0", description="rad, mounting of the IMU (0 = chip side up)"),
@@ -43,7 +44,7 @@ def generate_launch_description():
         Node(package="kiesel_base", executable="scan_node", name="scan_node", condition=IfCondition(LaunchConfiguration("lidar")),
              respawn=True, respawn_delay=3.0),   # /scan -> /scan_deskewed for SLAM
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "slam.launch.py")),
-                                 condition=IfCondition(LaunchConfiguration("slam"))),
+                                 launch_arguments={"map": LaunchConfiguration("map")}.items(), condition=IfCondition(LaunchConfiguration("slam"))),
         # For Foxglove on any computer: open connection ws://<robot>:8765 and import config/kiesel.json. Off by default: there
         # is no password, everybody in the network sees the camera. Without clientPublish at least nobody can drive the robot from there. (client_topic_whitelist is not enough,
         # version 3.6.3 of the bridge ignores it.)
