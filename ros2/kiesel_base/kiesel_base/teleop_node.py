@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-# Xbox controller -> drive commands. Runs where the controller is plugged in: on the robot (-> /cmd_vel_checked), or on a PC with the
-# parameter robot = its address (-> UDP to remote_node on the robot, no ROS over Wi-Fi).
+# Xbox controller and keyboard (keyboard_node) -> drive commands. Runs where they are plugged in: on the robot (-> /cmd_vel_checked), or on
+# a PC with the parameter robot = its address (-> UDP to remote_node on the robot, no ROS over Wi-Fi).
 # Every command carries the newest /base/beat of the robot back to it. base_node sees by its own clock how old the command is
 # at most and brakes when it is too old, e.g. because it got stuck on Wi-Fi for seconds.
-# /joy must come from this computer: joy from elsewhere could be old and would get a fresh beat here (teleop.launch.py therefore
-# names the topic after the computer).
-# While the robot drives by itself: LB stops it, button A continues, button B forgets the goal. Ending this program or closing its
-# window stops it too.
+# /joy and /keys must come from this computer: data from elsewhere could be old and would get a fresh beat here (teleop.launch.py
+# therefore names the topics after the computer).
+# While the robot drives by itself: LB stops it, button A continues, button B forgets the goal (keyboard: Space, Enter, Esc). Ending this
+# program or closing its window stops it too.
 # Hold LB and steer, add RB for full speed. After both are released the stop is repeated for a moment, in case one gets lost.
 import os, random, signal, socket, threading, time
 import rclpy
@@ -35,7 +35,7 @@ class Teleop(Node):
         self.enable, self.turbo = p("enable_button", 4), p("enable_turbo_button", 5)
         self.words = {p("go_button", 0): "go", p("cancel_button", 1): "cancel",
                       self.enable: "stop", self.turbo: "stop"}      # LB must stop it even when no beat comes, so not only by driving
-        self.pressed, self.word = set(), None       # buttons held now; what to tell nav_guard: (word, its number, since when)
+        self.pressed, self.word = set(), None       # (device, button) held now; what to tell nav_guard: (word, its number, since when)
         self.session, self.words_said = random.getrandbits(32), 0
         self.lock = threading.Lock()                # for word: listen() clears it in its own thread
         steady = Clock(clock_type=ClockType.STEADY_TIME)          # the timers must go on when the system clock is set back
@@ -46,8 +46,9 @@ class Teleop(Node):
         self.robot = p("robot", "")
         self.beat, self.heard = None, 0.0           # newest beat of the robot, when it came
         self.number = 0
+        self.keys_off = False                       # the controller has taken over: keys count again when all are released
         self.joy = -1.0                             # when the controller last sent something
-        self.held = None                            # when LB or RB was last held
+        self.held = None, -1.0                      # device whose LB or RB was last held, when
         if self.robot:
             self.link, self.address, self.start = remote.Link(), None, time.monotonic()
             self.create_timer(HELLO, self.hello, clock=steady)
@@ -61,6 +62,8 @@ class Teleop(Node):
             self.pub = self.create_publisher(TwistStamped, "cmd_vel_checked", NEWEST)
             self.create_subscription(Time, "base/beat", self.on_beat, NEWEST)
         self.create_subscription(Joy, "joy", self.on_joy, 10)
+        self.create_subscription(Joy, "keys", self.on_keys, 10)
+        self.ignored_pub = self.create_publisher(Empty, "keys_ignored", 1)         # for the window of keyboard_node
 
     def on_beat(self, msg):
         self.beat = msg
@@ -130,24 +133,43 @@ class Teleop(Node):
                         self.beat, self.heard = Time(sec=t // 10 ** 9, nanosec=t % 10 ** 9), now
 
     def on_joy(self, msg):
-        now = self.joy = time.monotonic()
-        button = lambda b: 0 <= b < len(msg.buttons) and msg.buttons[b]      # -1 = no such button
+        button = lambda b: bool(0 <= b < len(msg.buttons) and msg.buttons[b])      # -1 = no such button
         axis = lambda a: msg.axes[a] if 0 <= a < len(msg.axes) else 0.0
-        for b, word in self.words.items():
-            if button(b) and b not in self.pressed:
+        self.steer("joy", {b: word for b, word in self.words.items() if button(b)}, button(self.enable) or button(self.turbo),
+                   button(self.turbo), axis(self.axis_v), axis(self.axis_w))
+
+    def on_keys(self, msg):
+        hold, fast = msg.buttons[2:4]
+        words = {b: word for b, word in enumerate(("go", "cancel", "stop")) if msg.buttons[b]}
+        self.steer("keys", words, hold, fast, *msg.axes)
+
+    def steer(self, device, words, hold, fast, forward, left):
+        """words = button -> word, of the buttons held now"""
+        now = self.joy = time.monotonic()
+        for b, word in words.items():
+            if (device, b) not in self.pressed:
                 self.say(word)
-        self.pressed = {b for b in self.words if button(b)}
-        if button(self.enable) or button(self.turbo):
-            self.held = now
-            scale = self.fast if button(self.turbo) else self.slow
-        elif self.held is not None and now - self.held < REPEAT:
+        self.pressed = {p for p in self.pressed if p[0] != device} | {(device, b) for b in words}
+        holder, held = self.held
+        other = now - held < REPEAT and holder != device
+        if device == "joy" and other and not hold:
+            return                                  # LB takes over from the keyboard at once, a controller lying around does not
+        if device == "keys":
+            self.keys_off = other or self.keys_off and hold                        # a key still held must not drive on after the controller
+            if self.keys_off:
+                self.ignored_pub.publish(Empty())
+                return
+        if hold:
+            self.held = device, now
+            scale = self.fast if fast else self.slow
+        elif now - held < REPEAT:
             scale = (0.0, 0.0)
         else:
             return                                  # silence, so that another source can drive
         if self.beat is None:
             self.get_logger().warn("nothing heard from the robot yet, not driving", throttle_duration_sec=2.0)
             return
-        v, w = scale[0] * axis(self.axis_v), scale[1] * axis(self.axis_w)
+        v, w = scale[0] * forward, scale[1] * left
         if self.robot:
             if not self.address:
                 return

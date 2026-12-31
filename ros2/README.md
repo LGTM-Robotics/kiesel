@@ -11,7 +11,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `base_node` turns drive commands into motor commands for the Pico (UART, see `firmware/`). It takes them on `/cmd_vel_checked`: every command carries the robot's newest `/base/beat` back, so the robot knows its age and brakes when it is older than 0.3 s, e.g. held up on Wi-Fi. Plain commands without a beat are ignored, only with `nav:=true` it takes those of Nav2 on `/nav/cmd_vel`. It publishes the odometry on `/odom` (with the TF `odom` → `base_footprint`; distance from the wheels, heading from the IMU), the odometry from the wheels alone on `/odom/wheel` and the IMU on `/imu/data`. Speed limits, the anti-wheelie ramp and the encoder counts per wheel turn are in `config/base.yaml`.
 - `scan_node` prepares the lidar for SLAM: `/scan` → `/scan_deskewed`. It removes the distortion from the robot's motion during one turn of the lidar and gives every scan the same number of points.
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
-- `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. With the controller on a PC in the same network, start bringup with `remote:=true` and on the PC `ros2 launch kiesel_base teleop.launch.py robot:=<name or address of the robot>`: the commands then go over a small UDP link (ports 8770 and 8771) instead of ROS, which is too chatty for Wi-Fi. There is no password: everybody in the network can drive. Only one computer drives at a time: another one can take over after 1 s of silence.
+- `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. With the controller on a PC in the same network, start bringup with `remote:=true` and on the PC `ros2 launch kiesel_base teleop.launch.py robot:=<name or address of the robot>`: the commands then go over a small UDP link (ports 8770 and 8771) instead of ROS, which is too chatty for Wi-Fi. There is no password: everybody in the network can drive. Only one computer drives at a time: another one can take over after 1 s of silence. With `keyboard:=true` a small window opens for the keyboard, with or without a controller: W A S D or the arrow keys drive while they are held and the window has the focus, Shift is faster. LB on the controller always takes over from the keyboard. Start the window on the computer you sit at, not over SSH.
 - `slam.launch.py` builds a map with slam_toolbox, or uses a saved one (`map:=`). Bringup starts it too with `slam:=true`.
 - `locate_node` finds the robot in a saved map by itself, also after somebody has put it down elsewhere, and then follows it (`/localized` says whether the pose can be trusted). It compares the lidar scan with the whole map. See `kiesel_base/locate.py`.
 - `nav.launch.py` lets the robot drive to a goal by itself with Nav2, in a saved map (bringup: `nav:=true`). The path avoids obstacles that the lidar sees; it looks 12 cm above the floor, so lower things, cables and stairs stay invisible.
@@ -46,13 +46,13 @@ Drive to a goal in this map:
 ros2 launch kiesel_base bringup.launch.py slam:=true map:=$HOME/maps/flat nav:=true foxglove:=true
 ```
 
-In Foxglove choose "Publish 2D pose goal" in the map panel and click on the map. The robot never continues by itself after a stop.
+In Foxglove choose "Publish 2D pose goal" in the map panel and click on the map. The robot never continues by itself after a pause.
 
-| | Controller | Foxglove |
-|---|---|---|
-| stop, keep the goal | LB | Stop |
-| go on | A | Continue |
-| forget the goal | B | |
+| | Controller | Keyboard | Foxglove |
+|---|---|---|---|
+| pause, keep the goal | LB | Space | Pause |
+| continue | A | Enter | Continue |
+| cancel the goal | B | Esc | |
 
 Stay close by: it can still get caught on things that the lidar does not see.
 

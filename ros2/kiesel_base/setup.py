@@ -19,7 +19,7 @@ setup(
     zip_safe=True,
     description="Kiesel base: drive commands to the microcontroller over a UART text protocol, Xbox controller teleop",
     license="Apache-2.0",
-    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main", "scan_node = kiesel_base.scan_node:main",
+    entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main", "keyboard_node = kiesel_base.keyboard_node:main", "scan_node = kiesel_base.scan_node:main",
                                       "video_node = kiesel_base.video_node:main", "depth_png_node = kiesel_base.depth_png_node:main",
                                       "nav_guard = kiesel_base.nav_guard:main", "remote_node = kiesel_base.remote_node:main", "locate_node = kiesel_base.locate_node:main", "save_map = kiesel_base.save_map:main"]},
 )

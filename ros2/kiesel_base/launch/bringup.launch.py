@@ -44,6 +44,7 @@ def generate_launch_description():
         Node(package="kiesel_base", executable="remote_node", name="remote_node", respawn=True, respawn_delay=3.0,   # controller on a PC
              condition=IfCondition(LaunchConfiguration("remote"))),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "teleop.launch.py")),
+                                 launch_arguments={"keyboard": "false"}.items(),       # closing its window would end everything here
                                  condition=IfCondition(LaunchConfiguration("teleop"))),
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="lidar",
              parameters=[os.path.join(share, "config", "lidar.yaml")], condition=IfCondition(LaunchConfiguration("lidar")),

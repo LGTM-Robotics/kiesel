@@ -442,8 +442,8 @@
       "imageMode": {}
     },
     "Publish!stop": {
-      "foxglovePanelTitle": "Stop",
-      "buttonText": "Stop",
+      "foxglovePanelTitle": "Pause",
+      "buttonText": "Pause",
       "buttonTooltip": "",
       "buttonColor": "#d11f1f",
       "advancedView": false,
