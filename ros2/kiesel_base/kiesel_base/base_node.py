@@ -19,6 +19,7 @@
 # Run: ros2 run kiesel_base base_node [--ros-args -p port:=/dev/ttyTHS1]  (or via launch/teleop.launch.py)
 import json, math, os, select, termios, time, tty
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rcl_interfaces.msg import ParameterDescriptor
@@ -120,7 +121,7 @@ class SimpleBase(Node):
         if self.declare_parameter("accept_cmd_vel", False).value:
             self.create_subscription(Twist, "cmd_vel", self.on_cmd, newest)
         self.create_subscription(TFMessage, "/tf_static", self.on_static, QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL))
-        self.create_timer(DT, self.tick)
+        self.create_timer(DT, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))   # it must go on when the system clock is set back
         self.get_logger().info("listening on /cmd_vel_checked, sending to %s (track %.3f m, max %.2f m/s)" % (self.dev, self.track, self.max_wheel))
 
     def resume(self):

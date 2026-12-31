@@ -27,6 +27,7 @@ def generate_launch_description():
         DeclareLaunchArgument("laser_yaw", default_value="0", description="rad, mounting of the lidar (0 = zero direction forward)"),
         DeclareLaunchArgument("slam", default_value="false", description="build a map while driving, or use a saved one (map:=)"),
         DeclareLaunchArgument("map", default_value="", description="saved map, see slam.launch.py; empty = new map"),
+        DeclareLaunchArgument("remote", default_value="false", description="controller on a PC (UDP 8770), everybody in the network can drive"),
         DeclareLaunchArgument("foxglove", default_value="false", description="Foxglove bridge on port 8765, everybody in the network can watch"),
         DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
         DeclareLaunchArgument("imu_roll", default_value="0", description="rad, mounting of the IMU (0 = chip side up)"),
@@ -36,6 +37,8 @@ def generate_launch_description():
              parameters=[os.path.join(share, "config", "base.yaml"), {"port": LaunchConfiguration("port")},
                          {k: ParameterValue(v, value_type=float) for k, v in geometry.items()}],
              respawn=True, respawn_delay=3.0),   # e.g. UART not ready yet at boot
+        Node(package="kiesel_base", executable="remote_node", name="remote_node", respawn=True, respawn_delay=3.0,   # controller on a PC
+             condition=IfCondition(LaunchConfiguration("remote"))),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "teleop.launch.py")),
                                  condition=IfCondition(LaunchConfiguration("teleop"))),
         Node(package="ldlidar_stl_ros2", executable="ldlidar_stl_ros2_node", name="lidar",

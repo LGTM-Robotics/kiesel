@@ -9,4 +9,6 @@ teleop_node:
     scale_angular: 1.5        # rad/s
     scale_angular_turbo: 2.5
     enable_button: 4          # LB
+    go_button: 0              # A: continue to the goal after a stop
+    cancel_button: 1          # B: forget the goal
     enable_turbo_button: 5    # RB; -1 = no turbo
