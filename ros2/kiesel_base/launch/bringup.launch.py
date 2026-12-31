@@ -1,12 +1,13 @@
 # Everything that runs on the robot: robot model, base node, Xbox controller, lidar, ZED 2i (camera:=zed2i). Started at boot by systemd (ros2/systemd/kiesel.service).
 #   ros2 launch kiesel_base bringup.launch.py [port:=/dev/ttyTHS1] [teleop:=false] [lidar:=false] [wheel_separation:=0.188]
 import os
+from typing import List
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.conditions import IfCondition, LaunchConfigurationEquals
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
@@ -27,6 +28,7 @@ def generate_launch_description():
         DeclareLaunchArgument("laser_yaw", default_value="0", description="rad, mounting of the lidar (0 = zero direction forward)"),
         DeclareLaunchArgument("slam", default_value="false", description="build a map while driving, or use a saved one (map:=)"),
         DeclareLaunchArgument("map", default_value="", description="saved map, see slam.launch.py; empty = new map"),
+        DeclareLaunchArgument("nav", default_value="false", description="drive to goals by itself (nav.launch.py), needs slam:=true map:=..."),
         DeclareLaunchArgument("remote", default_value="false", description="controller on a PC (UDP 8770), everybody in the network can drive"),
         DeclareLaunchArgument("foxglove", default_value="false", description="Foxglove bridge on port 8765, everybody in the network can watch"),
         DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
@@ -34,7 +36,9 @@ def generate_launch_description():
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(description, "launch", "description.launch.py")),
                                  launch_arguments=[*geometry.items(), *{a: LaunchConfiguration(a) for a in ("laser_z", "laser_yaw", "camera", "imu_roll")}.items()]),
         Node(package="kiesel_base", executable="base_node", name="kiesel_base",
-             parameters=[os.path.join(share, "config", "base.yaml"), {"port": LaunchConfiguration("port")},
+             remappings=[("cmd_vel", "nav/cmd_vel")],     # only nav_guard sends there, not any program that knows /cmd_vel
+             parameters=[os.path.join(share, "config", "base.yaml"), {"port": LaunchConfiguration("port"),
+                         "accept_cmd_vel": ParameterValue(LaunchConfiguration("nav"), value_type=bool)},
                          {k: ParameterValue(v, value_type=float) for k, v in geometry.items()}],
              respawn=True, respawn_delay=3.0),   # e.g. UART not ready yet at boot
         Node(package="kiesel_base", executable="remote_node", name="remote_node", respawn=True, respawn_delay=3.0,   # controller on a PC
@@ -48,11 +52,15 @@ def generate_launch_description():
              respawn=True, respawn_delay=3.0),   # /scan -> /scan_deskewed for SLAM
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "slam.launch.py")),
                                  launch_arguments={"map": LaunchConfiguration("map")}.items(), condition=IfCondition(LaunchConfiguration("slam"))),
-        # For Foxglove on any computer: open connection ws://<robot>:8765 and import config/kiesel.json. Off by default: there
-        # is no password, everybody in the network sees the camera. Without clientPublish at least nobody can drive the robot from there. (client_topic_whitelist is not enough,
-        # version 3.6.3 of the bridge ignores it.)
+        IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "nav.launch.py")), condition=IfCondition(LaunchConfiguration("nav"))),
+        # For Foxglove on any computer: open connection ws://<robot>:8765 and import config/kiesel.json. Off by default: there is no
+        # password, everybody in the network sees the camera. Only with nav:=true it may also publish, for the goal on the map; then
+        # everybody can send a goal. (client_topic_whitelist does not help, version 3.6.3 of the bridge ignores it.)
         Node(package="foxglove_bridge", executable="foxglove_bridge", name="foxglove_bridge", respawn=True, respawn_delay=3.0,
-             parameters=[{"port": 8765, "capabilities": ["connectionGraph", "assets"], "remote_access": False}],
+             parameters=[{"port": 8765, "remote_access": False,
+                          "capabilities": ParameterValue(PythonExpression(["['connectionGraph', 'assets'] + (['clientPublish'] if '",
+                                                                           LaunchConfiguration("nav"), "'.lower() in ('true', '1') else [])"]), value_type=List[str]),
+                          "message_backlog_size": 100}],   # about 0.5 s: with a weak signal throw old data away instead of sending them later
              condition=IfCondition(LaunchConfiguration("foxglove"))),
         # ZED topics under /camera/zed/..., its own frames below zed_camera_link; no odom TF until we decide on the odometry source
         IncludeLaunchDescription(PythonLaunchDescriptionSource(PathJoinSubstitution(

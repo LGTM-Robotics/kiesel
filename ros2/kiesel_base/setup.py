@@ -10,7 +10,7 @@ setup(
     data_files=[
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
-        ("share/" + package_name + "/config", glob("config/*.yaml")),
+        ("share/" + package_name + "/config", glob("config/*.yaml") + ["config/bt.xml"]),
         ("share/" + package_name + "/launch", glob("launch/*.launch.py")),
         ("share/" + package_name + "/rviz", glob("rviz/*.rviz")),
         ("lib/" + package_name, glob("scripts/*.sh")),          # ros2 run kiesel_base record.sh
@@ -21,5 +21,5 @@ setup(
     license="Apache-2.0",
     entry_points={"console_scripts": ["base_node = kiesel_base.base_node:main", "teleop_node = kiesel_base.teleop_node:main", "scan_node = kiesel_base.scan_node:main",
                                       "video_node = kiesel_base.video_node:main", "depth_png_node = kiesel_base.depth_png_node:main",
-                                      "remote_node = kiesel_base.remote_node:main", "locate_node = kiesel_base.locate_node:main", "save_map = kiesel_base.save_map:main"]},
+                                      "nav_guard = kiesel_base.nav_guard:main", "remote_node = kiesel_base.remote_node:main", "locate_node = kiesel_base.locate_node:main", "save_map = kiesel_base.save_map:main"]},
 )

@@ -40,7 +40,7 @@ trap finish EXIT
 trap exit INT TERM HUP
 
 (trap '' HUP                  # a lost connection must not kill it before the bag is complete; finish() stops it
- exec ros2 bag record -s mcap -o "$dir" /scan /odom /odom/wheel /imu/data /cmd_vel /cmd_vel_checked /base/beat /tf /tf_static /robot_description \
+ exec ros2 bag record -s mcap -o "$dir" /scan /odom /odom/wheel /imu/data /cmd_vel_checked /nav/cmd_vel /nav/state /nav/goal_pose /plan /map /localized /robot_pose /base/beat /tf /tf_static /robot_description \
     /camera/left/video /camera/right/video /camera/depth/compressedDepth /camera/zed/left/color/rect/camera_info \
     /camera/zed/right/color/rect/camera_info /camera/zed/odom /camera/zed/imu/data) &
 bag=$!

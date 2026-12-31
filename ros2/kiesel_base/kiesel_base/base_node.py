@@ -11,8 +11,8 @@
 # Only this node's clock matters, and it brakes whichever direction of the connection hangs.
 # Only one drives at a time: every sender puts its name into the command (header.frame_id), the first one keeps the wheel until it
 # has been silent for DRIVER_HOLD, all others are ignored meanwhile.
-# Plain /cmd_vel says nothing about its age. It is ignored unless accept_cmd_vel is set, for programs on the robot itself (Nav2),
-# and even then the controller goes first.
+# Plain commands (/cmd_vel, with bringup /nav/cmd_vel) say nothing about their age. They are ignored unless accept_cmd_vel is set, for Nav2 on
+# the robot itself (nav:=true), and even then the controller goes first.
 # Speed 0 brakes actively. The Pico also brakes after 0.3 s without commands from this node.
 # Anti-wheelie: the caster is in front, so any change that pushes the robot forward (speeding up forward, braking
 # from reverse) is ramped (max_accel, max_brake); changes that push it backward onto the caster happen at once.

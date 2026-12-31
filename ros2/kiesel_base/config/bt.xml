@@ -1,0 +1,51 @@
+<!-- The way to a goal and what to do when stuck. Differences to the behavior trees that come with Nav2:
+     - The path stays as long as it is free, else the robot turns back and forth between two equally good ways. A new one comes at once
+       when something blocks it, and every 4 s anyway (the goal check needs a fresh one, 10 s was too old).
+     - No path (closed door, somebody in the way, Nav2 still starting): forget old obstacles and wait, 5 times 1 s, without moving.
+     - Stuck: back up a little, forget old obstacles, back up, turn; each time with a new path. 0.15 m/s, because slower the wheels stall.
+       If there is still no path after that, give up. -->
+<root main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="10" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <RateController hz="2.0">
+          <RecoveryNode number_of_retries="5" name="ComputePathToPose">
+            <Fallback>
+              <ReactiveSequence>
+                <Inverter>
+                  <PathExpiringTimer seconds="4" path="{path}"/>
+                </Inverter>
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <IsPathValid path="{path}"/>
+              </ReactiveSequence>
+              <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+            </Fallback>
+            <Sequence name="NoPath">
+              <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <Wait wait_duration="1"/>
+            </Sequence>
+          </RecoveryNode>
+        </RateController>
+        <FollowPath path="{path}" controller_id="FollowPath"/>
+      </PipelineSequence>
+      <ReactiveFallback name="RecoveryFallback">
+        <GoalUpdated/>
+        <Sequence name="GetFree">
+          <RoundRobin name="RecoveryActions">
+            <BackUp backup_dist="0.12" backup_speed="0.15" time_allowance="3"/>
+            <Sequence name="ForgetObstacles">
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+              <Wait wait_duration="1"/>
+            </Sequence>
+            <BackUp backup_dist="0.12" backup_speed="0.15" time_allowance="3"/>
+            <Spin spin_dist="1.57" time_allowance="5"/>
+          </RoundRobin>
+          <ComputePathToPose goal="{goal}" path="{path}" planner_id="GridBased"/>
+        </Sequence>
+      </ReactiveFallback>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>
