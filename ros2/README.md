@@ -2,6 +2,8 @@
 
 ROS 2 Humble, running on the Jetson.
 
+How the nodes work together, and why: [docs/software.md](../docs/software.md).
+
 ## kiesel_description
 
 The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Wheel separation, wheel radius, lidar height and rotation (`laser_z`, `laser_yaw`), the camera (`camera:=mipi` or `zed2i`) and the mounting of the IMU (`imu_roll`) are launch arguments, so a robot built differently needs no code change.
@@ -13,7 +15,7 @@ The robot model (`urdf/kiesel.urdf.xacro`) with the dimensions from the CAD. Whe
 - `bringup.launch.py` starts everything on the robot: robot model, `base_node`, the controller (`teleop:=false` to skip), the lidar (`lidar:=false`) and with `camera:=zed2i` the ZED 2i.
 - `teleop.launch.py` is the Xbox controller alone: hold LB and steer with the left stick, RB for full speed. With the controller on a PC in the same network, start bringup with `remote:=true` and on the PC `ros2 launch kiesel_base teleop.launch.py robot:=<name or address of the robot>`: the commands then go over a small UDP link (ports 8770 and 8771) instead of ROS, which is too chatty for Wi-Fi. There is no password: everybody in the network can drive. Only one computer drives at a time: another one can take over after 1 s of silence. With `keyboard:=true` a small window opens for the keyboard, with or without a controller: W A S D or the arrow keys drive while they are held and the window has the focus, Shift is faster. LB on the controller always takes over from the keyboard. Start the window on the computer you sit at, not over SSH.
 - `slam.launch.py` builds a map with slam_toolbox, or uses a saved one (`map:=`). Bringup starts it too with `slam:=true`.
-- `locate_node` finds the robot in a saved map by itself, also after somebody has put it down elsewhere, and then follows it (`/localized` says whether the pose can be trusted). It compares the lidar scan with the whole map. See `kiesel_base/locate.py`.
+- `locate_node` finds the robot in a saved map by itself, also after somebody has put it down elsewhere, and then follows it (`/localized` says whether the pose can be trusted). It compares the lidar scan with the whole map. How that works: [docs/software.md](../docs/software.md#localization).
 - `nav.launch.py` lets the robot drive to a goal by itself with Nav2, in a saved map (bringup: `nav:=true`). The path avoids obstacles that the lidar sees; it looks 12 cm above the floor, so lower things, cables and stairs stay invisible.
 - `nav_guard` passes the commands of Nav2 on to the motors only while the pose is known, the sensors deliver, the robot is not stuck or lifted, and somebody is connected (controller or Foxglove, 5 s without both stop it). `/nav/state` says what is going on.
 - `view.launch.py` opens RViz with the lidar scan and the map (`rviz/kiesel.rviz`), also from a PC. With `frame:=map` the map stands still and the robot moves.
