@@ -10,10 +10,11 @@
 # angle a was measured a/2pi of a turn before it (the head turns clockwise, the driver sorts counterclockwise).
 # The driver stamps a scan when it has arrived, about 10 ms late compared with the odometry (8 to 11 ms in four drives). That is
 # 1.4 degrees in a fast turn, so it is subtracted (parameter stamp_delay), also from the stamp of /scan_deskewed.
-import math
+import math, time
 from collections import deque
 import numpy as np
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, DurabilityPolicy, qos_profile_sensor_data
@@ -22,10 +23,12 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import LaserScan
 from std_msgs.msg import Header
 from tf2_msgs.msg import TFMessage
+from kiesel_base.health import Health
 
 TURN = 2 * math.pi
 OWN = 0.115                                     # m from the lidar, the robot reaches that far in every direction (232 mm wide)
 ODOM_GAP = 0.2                                  # s without /odom: do not interpolate across it, base_node may have restarted
+NO_SCAN = 1.0                                   # s without a new scan before /diagnostics says so
 MAX_WAIT = 0.3                                  # s, publish without undistortion when /odom does not reach the scan by then
 
 
@@ -60,6 +63,9 @@ class ScanNode(Node):
         self.scans = deque(maxlen=10)               # waiting for the odometry
         self.mounts = {}                            # frame -> (x, y, yaw) on the robot
         self.last = None                            # ranges of the last scan
+        self.last_at, self.health = time.monotonic(), Health(self)
+        self.create_timer(0.25, lambda: self.health.tell(lidar="no new scans" if time.monotonic() - self.last_at > NO_SCAN else ""),
+                          clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.pub = self.create_publisher(LaserScan, "scan_deskewed", 10)
         self.create_subscription(TFMessage, "/tf_static", self.on_static, QoSProfile(depth=100, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         self.create_subscription(Odometry, "odom", self.on_odom, 50)
@@ -82,7 +88,7 @@ class ScanNode(Node):
         if ranges == self.last:
             self.get_logger().warn("the lidar repeats itself, scan dropped", throttle_duration_sec=5.0)
             return
-        self.last = ranges
+        self.last, self.last_at = ranges, time.monotonic()
         self.scans.append(msg)
         self.process()
 

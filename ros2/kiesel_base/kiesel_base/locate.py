@@ -76,6 +76,20 @@ class Locator:
             pose = near[np.argmax(rating)]
         return pose, float(self.rate(points, pose[None])[0])
 
+    def around(self, points, x, y, reach=1.0, candidates=8):
+        """Best pose within reach (m) of a place on the map, in any direction -> Fix"""
+        u, yaw = np.arange(-reach, reach + 1e-9, 0.1), np.arange(0, 2 * math.pi, 0.087)
+        poses = np.array(np.meshgrid(x + u, y + u, yaw, indexing="ij")).reshape(3, -1).T
+        tries = []
+        for pose in poses[np.argsort(-self.rate(thin(points, 60), poses, self.wide))[:3000]]:
+            if all(apart(pose, t, 0.3, 0.4) for t in tries):
+                tries.append(pose)
+                if len(tries) == candidates:
+                    break
+        found = sorted((self.refine(points, t) for t in tries), key=lambda r: -r[1])
+        pose, score = found[0]
+        return Fix(pose, score, next((s for p, s in found if apart(p, pose, 0.25, 0.3)), 0.0), self.through(points, pose))
+
     def through(self, points, pose):
         """Share of the beams that cross a wall on their way (the last 0.3 m before the point do not count)."""
         few = thin(points, 100)

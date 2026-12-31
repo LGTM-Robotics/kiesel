@@ -31,6 +31,7 @@ def generate_launch_description():
         DeclareLaunchArgument("nav", default_value="false", description="drive to goals by itself (nav.launch.py), needs slam:=true map:=..."),
         DeclareLaunchArgument("remote", default_value="false", description="controller on a PC (UDP 8770), everybody in the network can drive"),
         DeclareLaunchArgument("foxglove", default_value="false", description="Foxglove bridge on port 8765, everybody in the network can watch"),
+        DeclareLaunchArgument("web", default_value="false", description="web page on port 8080, everybody in the network can drive"),
         DeclareLaunchArgument("camera", default_value="mipi", description="mipi or zed2i (robot model)"),
         DeclareLaunchArgument("imu_roll", default_value="0", description="rad, mounting of the IMU (0 = chip side up)"),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(description, "launch", "description.launch.py")),
@@ -43,6 +44,10 @@ def generate_launch_description():
              respawn=True, respawn_delay=3.0),   # e.g. UART not ready yet at boot
         Node(package="kiesel_base", executable="remote_node", name="remote_node", respawn=True, respawn_delay=3.0,   # controller on a PC
              condition=IfCondition(LaunchConfiguration("remote"))),
+        Node(package="kiesel_base", executable="web_node", name="web_node", respawn=True, respawn_delay=3.0,   # map and goals in a browser
+             condition=IfCondition(LaunchConfiguration("web"))),
+        Node(package="kiesel_base", executable="web_video_node", name="web_video_node", respawn=True, respawn_delay=3.0,
+             remappings=[("image", "camera/zed/left/color/rect/image")], condition=IfCondition(LaunchConfiguration("web"))),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(os.path.join(share, "launch", "teleop.launch.py")),
                                  launch_arguments={"keyboard": "false"}.items(),       # closing its window would end everything here
                                  condition=IfCondition(LaunchConfiguration("teleop"))),

@@ -17,10 +17,10 @@ Kiesel drives. The shell is not printed yet.
 - [x] Driving with an Xbox controller or the keyboard, also from a PC over Wi-Fi
 - [x] Mapping with `slam_toolbox`
 - [x] Global and continuous localization in a saved map
-- [x] Driving to goals with Nav2, operated from Foxglove
+- [x] Driving to goals with Nav2
+- [x] Web page for the phone: camera, map, goals, joystick
 - [ ] Print the shell
 - [ ] Extend the map while driving
-- [ ] App
 - [ ] Commands in plain language, e.g. "drive to the kitchen"
 
 ## Design

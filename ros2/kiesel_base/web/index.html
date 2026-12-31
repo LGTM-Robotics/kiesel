@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<!-- Page of web_node.py, which describes the messages. No framework, no build step, nothing from the internet. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#171b20">
+<title>Kiesel</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { --back: #101317; --card: #1b2026; --line: #2b323b; --text: #eef1f4; --soft: #9aa5b1; --blue: #3b8cf0; --green: #2f9e58; --red: #dc3f45; --amber: #e2a336; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; touch-action: manipulation; background: var(--back); color: var(--text); font: 16px system-ui, sans-serif; }
+  /* camera, map and controls one below the other, nothing covers anything; side by side on a wide screen */
+  body { display: grid; gap: 10px; padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+         grid: "head" auto "camera" auto "map" minmax(0, 1fr) "controls" auto / minmax(0, 1fr); height: 100dvh; }
+  body.nocamera { grid: "head" auto "map" minmax(0, 1fr) "controls" auto / minmax(0, 1fr); }
+  @media (min-aspect-ratio: 1/1) {
+    body { grid: "head map" auto "camera map" minmax(0, 1fr) "controls map" auto / minmax(300px, 5fr) minmax(0, 7fr); }
+    #camera { width: min(100%, (100dvh - 150px) * 16 / 9); }       /* what header and buttons, or the stick, leave free */
+    .stick #camera { width: min(100%, (100dvh - 96px - var(--stick)) * 16 / 9); }
+    body.nocamera { grid: "head map" auto ". map" minmax(0, 1fr) "controls map" auto / minmax(300px, 3fr) minmax(0, 9fr); }
+  }
+  header { grid-area: head; position: relative; z-index: 1; display: flex; align-items: center; gap: 8px; height: 44px; }        /* never higher: nothing below may move while somebody aims at a button */
+  #dot { flex: none; width: 11px; height: 11px; margin: 0 4px 0 6px; border-radius: 50%; background: var(--red); }
+  #status { flex: 1; display: flex; align-items: center; min-width: 0; min-height: 44px; padding: 0; background: none; color: inherit; text-align: left; }
+  #text { font-weight: 600; line-height: 1.25; max-height: 2.5em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  #say { margin: 8px 0; line-height: 1.35; }                       /* all of it, in the list */
+  #status::after { content: ""; flex: none; width: 7px; height: 7px; margin: -4px 8px 0 9px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  #health { display: none; position: absolute; z-index: 2; left: 0; right: 0; top: calc(100% + 6px); max-width: 460px; padding: 6px 16px;
+            border-radius: 16px; background: #262d36; box-shadow: 0 8px 30px #000a; }
+  .health #health { display: block; }
+  #health div { display: grid; grid-template-columns: 11px 110px 1fr; gap: 12px; align-items: center; min-height: 42px; }
+  #health div + div { border-top: 1px solid #39424d; }
+  #health i { width: 11px; height: 11px; border-radius: 50%; }
+  #health span { color: var(--soft); font-size: 14px; }
+  .toggle { flex: none; display: grid; place-items: center; width: 48px; min-height: 44px; padding: 0; border-radius: 12px; background: var(--card); color: var(--soft); }
+  .toggle.on { background: var(--blue); color: #fff; }
+  .toggle svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #hand { color: var(--text); }                                    /* shows where it leads to: stick or goals on the map */
+  .stick .tohand, body:not(.stick) .tomap { display: none; }
+  #camera { grid-area: camera; position: relative; overflow: hidden; border-radius: 16px; background: #000; aspect-ratio: 16 / 9; place-self: center; width: 100%; }
+  .nocamera #camera { display: none; }
+  #picture { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #blind { position: absolute; inset: 0; display: grid; place-items: center; background: #101317d9; color: var(--soft); }
+  main { grid-area: map; position: relative; overflow: hidden; border-radius: 16px; background: var(--card); }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #whole { position: absolute; right: 10px; top: 10px; display: none; background: #333c47; color: #fff; box-shadow: 0 3px 14px #0007; }
+  #note { position: absolute; left: 10px; right: 10px; top: 10px; padding: 12px 14px; border-radius: 12px; background: #5a4112; display: none; }
+  #choose { position: absolute; left: 10px; right: 10px; bottom: 10px; display: none; gap: 8px; }
+  footer { grid-area: controls; display: grid; gap: 8px; grid-template-columns: 1.5fr 1fr 1fr; }
+  .stick footer { display: flex; justify-content: center; }        /* by hand: only the stick, the drive to a goal is paused */
+  .stick footer button { display: none; }
+  button { border: 0; border-radius: 14px; min-height: 54px; padding: 0 8px; font: 600 16px system-ui, sans-serif; color: #fff; background: #333c47;
+           touch-action: manipulation; user-select: none; -webkit-user-select: none; cursor: pointer; }
+  button:active { filter: brightness(1.2); }
+  button:disabled { background: var(--card); color: #59636f; }
+  #stop { background: var(--red); }
+  #go:enabled, #drive:enabled { background: var(--green); }
+  #drive { flex: 1; box-shadow: 0 3px 14px #0007; }
+  #drop { width: 54px; box-shadow: 0 3px 14px #0007; }
+  :root { --stick: 190px; }
+  @media (max-height: 450px) { :root { --stick: 140px; } }
+  #stick { display: none; position: relative; width: var(--stick); height: var(--stick); border-radius: 50%; background: var(--card);
+           border: 2px solid var(--line); }
+  .stick #stick { display: block; }
+  #knob { position: absolute; inset: 0; margin: auto; width: 36%; height: 36%; border-radius: 50%; background: var(--blue); pointer-events: none; }
+  #keys { display: none; grid: 58px 58px / 58px 58px 58px; gap: 8px; }
+  #keys kbd { grid-row: 2; display: grid; place-items: center; border-radius: 12px; border: 2px solid var(--line); background: var(--card); color: var(--soft); font: 600 20px system-ui, sans-serif; }
+  #keys kbd:first-child { grid-area: 1 / 2; }
+  #keys small { grid-column: 1 / -1; text-align: center; color: var(--soft); }
+  #keys kbd.held { background: var(--blue); border-color: var(--blue); color: #fff; }
+  @media (pointer: fine), (pointer: none) { .stick #stick { display: none; } .stick #keys { display: grid; } }     /* no touch screen: keyboard */
+</style>
+</head>
+<body>
+<header>
+  <button id="status" aria-label="State of all parts"><div id="dot"></div><div id="text">Connecting …</div></button>
+  <button class="toggle" id="eye" aria-label="Camera"><svg viewBox="0 0 24 24"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z"/></svg></button>
+  <button class="toggle" id="hand" aria-label="Drive by hand"><svg class="tohand" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M12 11v6M5 21v-2a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v2z"/></svg><svg class="tomap" viewBox="0 0 24 24"><path d="M12 21c4-4.5 6.5-7.7 6.5-11a6.5 6.5 0 0 0-13 0c0 3.3 2.5 6.5 6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg></button>
+  <div id="health"></div>
+</header>
+<div id="camera"><canvas id="picture"></canvas><div id="blind">no picture</div></div>
+<main>
+  <canvas id="view"></canvas>
+  <button class="toggle" id="whole" aria-label="Show the whole map"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
+  <div id="note"></div>
+  <div id="choose"><button id="drive">Drive here</button><button id="drop" aria-label="Remove the marker">✕</button></div>
+</main>
+<footer>
+  <button id="stop">Pause</button><button id="go">Continue</button><button id="cancel">Cancel goal</button>
+  <div id="stick"><div id="knob"></div></div>
+  <div id="keys" aria-label="Drive with W A S D or the arrow keys, faster with Shift"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><small>Shift: faster</small></div>
+</footer>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), canvas = $("view"), g = canvas.getContext("2d");
+const LOST = 1500;                                 // ms without a message: tell the user
+const DEAD = 5000;                                 // ms without a message: open a new connection, the old one may never tell that it is gone
+let ws, since = 0, health = [], robot = {}, map = null, image = null, path = [], heard = 0;
+let mark = null;                                   // chosen goal that is not sent yet: [x, y, yaw]
+const INSIST = 10000;                              // ms, Pause or Cancel is repeated at most for this long: later it could hit the goal of somebody else
+const page = Math.random().toString(36).slice(2);
+let sawAt = 0;                                     // when the robot has last told what it sees
+let word = null, words = 0, tapped = 0;            // Pause or Cancel, until the robot has got it; how many there were; when
+let view = new DOMMatrix(), dirty = true;          // view: meters on the map -> pixels
+
+// ---------- connection ----------
+function connect() {
+  if (ws) { ws.onmessage = ws.onclose = null; ws.close(); }
+  ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws"); since = performance.now();
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.map) loadMap(m.map);
+    if (m.path) path = m.path;
+    if (m.health) { health = m.health; showHealth(); }
+    if (m.note) note(m.note);
+    if (word && (m.got === word.n || performance.now() - tapped > INSIST)) word = null;
+    if (m.t) {
+      if (m.known !== robot.known) mark = null;                            // the button would change its meaning right under the finger
+      robot = m; heard = since = performance.now(); if (m.around) sawAt = heard;
+      const move = driving();
+      ws.send(JSON.stringify({t: m.t, around: true, ...(word || (move && {do: "drive", ...move}))}));
+      show();
+    }
+    dirty = true;
+  };
+  ws.onclose = () => { since = performance.now() - DEAD + 1000; };        // again in 1 s
+}
+setInterval(() => { if (performance.now() - since > DEAD) connect(); }, 250);
+const sees = () => performance.now() - sawAt < LOST;                     // never show an old free area as if it were new
+const online = () => heard && performance.now() - heard < LOST;
+
+function send(what, goal) {
+  const on = online() && ws.readyState === 1, halt = what === "stop" || what === "cancel";
+  if (halt) { word = {do: word && word.do === "cancel" ? "cancel" : what, page, n: ++words}; tapped = performance.now(); }     // Cancel includes Pause
+  else if (on) word = null;
+  if (on) ws.send(JSON.stringify({t: robot.t, ...(halt ? word : {do: what, goal})}));
+  else note(halt ? "No connection. It is tried again for 10 s." : "No connection to the robot.");
+}
+
+let noteTimer;
+function note(text) {
+  $("note").textContent = text; $("note").style.display = "block";
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => $("note").style.display = "none", 4000);
+}
+
+function show() {
+  const on = online(), s = robot.state || "", hand = has("stick") && /^(ready|paused|no navigation|blocked: position)/.test(s), say = s.replace("blocked: somebody drives by hand", "driving by hand").replace("blocked: position unknown", "where is Kiesel? Tap the map").replace("blocked: ", "")
+    .replace(/, A or Continue to (go on|try again)/, "").replace(/^./, c => c.toUpperCase());
+  $("dot").style.background = `var(--${!on || health.some(h => h[1] > 1) ? "red" : /^(driving|goal received|ready)/.test(s) || hand || /by hand/.test(s) ? "green" : "amber"})`;
+  full.textContent = on ? (hand ? "Manual control" : say) : "No connection. Stops after 5 s if nobody else is connected.";
+  $("text").textContent = full.textContent.replace(/, check [^)]*/, "").replace(/\. .*/, "");        // at the top only the short form
+  $("go").disabled = !on || !robot.goal || !/Continue/.test(s);
+  $("cancel").disabled = on && !robot.goal;
+  $("choose").style.display = mark ? "flex" : "none";
+  $("drive").textContent = robot.known ? "Drive here" : "Kiesel is here";       // one button, whatever makes sense now
+  $("drive").disabled = !on;
+}
+setInterval(() => { show(); dirty = true; }, 500);
+
+const full = document.createElement("p"); full.id = "say";
+function showHealth() {
+  $("health").replaceChildren(full, ...health.map(([part, level, text]) => {
+    const row = document.createElement("div"), cells = ["i", "b", "span"].map(t => document.createElement(t));
+    cells[0].style.background = `var(--${["green", "amber", "red", "red"][level]})`; cells[1].textContent = part; cells[2].textContent = text;
+    row.append(...cells);
+    return row;
+  }));
+}
+$("status").onclick = () => document.body.classList.toggle("health");
+$("health").onclick = () => document.body.classList.remove("health");
+
+$("stop").onclick = () => send("stop");
+$("go").onclick = () => send("go");
+$("cancel").onclick = () => send("cancel");
+$("drive").onclick = () => { send(robot.known ? "goal" : "here", mark); if (online()) mark = null; show(); dirty = true; };
+$("drop").onclick = () => { mark = null; show(); dirty = true; };
+
+// ---------- driving by hand: only while the stick or a key is held. Every command returns the newest time of the robot ----------
+const SPEED = 0.3, TURN = 1.2;                     // m/s, rad/s at the edge of the stick; web_node.py allows no more
+const SLOW = [.5, .75];                            // part of SPEED and TURN with the keys without Shift. Half of TURN would make the wheels stall
+let stick = null, released = 0, shift = false;     // stick: [forward, left], -1 .. 1
+const keys = new Set(), KEYS = {KeyW: [1, 0], ArrowUp: [1, 0], KeyS: [-1, 0], ArrowDown: [-1, 0], KeyA: [0, 1], ArrowLeft: [0, 1], KeyD: [0, -1], ArrowRight: [0, -1]};
+const has = name => document.body.classList.contains(name);
+
+function driving() {                               // -> {v, w}, or null = say nothing, so that somebody else can drive
+  let d = stick;
+  if (!d && keys.size) d = [...keys].reduce((s, k) => [s[0] + KEYS[k][0], s[1] + KEYS[k][1]], [0, 0]).map((a, i) => a * (shift ? 1 : SLOW[i]));
+  if (d) { released = performance.now(); return {v: SPEED * d[0], w: TURN * d[1]}; }
+  return performance.now() - released < 600 && released ? {v: 0, w: 0} : null;        // stop, repeated for a moment
+}
+function showKeys() { for (const k of $("keys").querySelectorAll("kbd")) k.classList.toggle("held", [...keys].some(c => String(KEYS[c]) === String(KEYS["Key" + k.textContent]))); }
+function letGo() { stick = null; keys.clear(); showKeys(); $("knob").style.transform = ""; }
+$("stick").onpointerdown = $("stick").onpointermove = e => {
+  if (e.type === "pointerdown") $("stick").setPointerCapture(e.pointerId);
+  else if (!stick) return;
+  const r = $("stick").getBoundingClientRect(), R = r.width / 2;
+  let x = (e.clientX - r.left - R) / (R * .75), y = (e.clientY - r.top - R) / (R * .75);
+  const far = Math.max(1, Math.hypot(x, y)); x /= far; y /= far;
+  $("knob").style.transform = `translate(${x * R * .7}px, ${y * R * .7}px)`;
+  const soft = a => Math.abs(a) < .12 ? 0 : a;     // straight ahead is easier to hold
+  stick = [-soft(y), -soft(x)];
+};
+$("stick").onpointerup = $("stick").onpointercancel = $("stick").onlostpointercapture = letGo;
+addEventListener("keydown", e => { if (has("stick") && KEYS[e.code] && !e.ctrlKey && !e.altKey && !e.metaKey) { keys.add(e.code); showKeys(); e.preventDefault(); } });
+addEventListener("keyup", e => { keys.delete(e.code); showKeys(); });
+for (const type of ["keydown", "keyup"]) addEventListener(type, e => { shift = e.shiftKey; if (e.key === "Meta") letGo(); });     // a Mac does not tell which keys are let go meanwhile
+for (const type of ["blur", "contextmenu"]) addEventListener(type, letGo);
+document.addEventListener("visibilitychange", () => { if (document.hidden) letGo(); });
+// the page itself never zooms: the iPhone ignores "user-scalable=no". A page that is zoomed in already may be zoomed out again
+const noZoom = e => { if (e.cancelable && !(visualViewport.scale > 1.01) && !(e.type === "touchstart" && e.target.closest("button, #health"))) e.preventDefault(); };   // those need their click
+for (const type of ["touchstart", "touchmove", "gesturestart", "gesturechange"]) document.addEventListener(type, noZoom, { passive: false });
+function byHand(on) {                              // the stick takes the place of the buttons
+  letGo(); document.body.classList.toggle("stick", on);
+  $("hand").setAttribute("aria-label", on ? "Drive to a goal" : "Drive by hand");
+  if (on) { mark = null; if (robot.goal) send("stop"); }
+  aim(); changed(); show();
+}
+$("hand").onclick = () => byHand(!has("stick"));
+
+// ---------- camera (web_video_node.py, one port further): every picture is answered when it is on the screen, then the next one comes ----------
+let video = null, seen = 0, tried = 0;
+function watch() {
+  if (video || has("nocamera")) return;
+  const v = video = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.hostname + ":" + (Number(location.port || 80) + 1) + "/ws");
+  v.binaryType = "blob"; tried = performance.now();
+  v.onmessage = e => {
+    createImageBitmap(e.data).then(b => {
+      const c = $("picture");
+      if (c.width !== b.width || c.height !== b.height) { c.width = b.width; c.height = b.height; }
+      c.getContext("2d").drawImage(b, 0, 0); b.close();
+      seen = performance.now(); $("blind").style.display = "none";
+    }).finally(() => { if (v.readyState === 1) v.send("1"); });
+  };
+  v.onclose = () => setTimeout(() => { if (video === v) { video = null; watch(); } }, 1000);
+}
+function camera(on) {                              // switched off it needs no Wi-Fi; the choice is kept for the next time
+  document.body.classList.toggle("nocamera", !on); $("eye").classList.toggle("on", on);
+  try { localStorage.camera = on ? "on" : "off"; } catch {}
+  if (on) watch(); else if (video) { const v = video; video = null; v.close(); }
+}
+$("eye").onclick = () => camera(has("nocamera"));
+setInterval(() => {
+  const now = performance.now();
+  if (now - seen > 1000) $("blind").style.display = "grid";       // never show an old picture as live
+  if (video && now - Math.max(seen, tried) > DEAD) { const v = video; video = null; v.close(); watch(); }
+}, 250);
+
+// ---------- map ----------
+let newest = null;
+function loadMap(m) {
+  const i = new Image();
+  newest = m;
+  i.onload = () => { if (newest !== m) return; map = m; image = i; if (!moved && !centered()) fit(); else if (!moved) still = all(); dirty = true; };
+  i.onerror = () => setTimeout(() => { if (newest === m) loadMap(m); }, 1000);
+  i.src = "map.png?" + m.id;
+}
+
+// Goals: the map stands still and the robot moves. By hand: the robot stays in the middle, ahead is up, and the map moves.
+const RANGE = 2.5;                                 // m around the robot
+let still = new DOMMatrix(), moved = false;        // the view of the map that stands still; the user has zoomed in
+let range = RANGE;                                 // m around the robot that the other view shows
+const size = () => 0.95 * Math.min(canvas.clientWidth / map.w, canvas.clientHeight / map.h);     // pixels per meter that show the whole map
+const all = () => { const s = size(); return new DOMMatrix().translate(canvas.clientWidth / 2, canvas.clientHeight / 2).scale(s, -s).translate(-map.x - map.w / 2, -map.y - map.h / 2); };
+const placed = () => robot.pose && robot.known;    // does the robot know where it is?
+const centered = () => has("stick");               // by hand the robot is in the middle
+function aim() {                                   // sets the view
+  if (!centered()) { view = still; return; }
+  const [x, y, yaw] = placed() ? robot.pose : [0, 0, 0], W = canvas.clientWidth, H = canvas.clientHeight, s = Math.min(W, H) / 2 / range;
+  view = new DOMMatrix().translate(W / 2, H / 2).scale(s, -s).rotate(90 - yaw * 180 / Math.PI).translate(-x, -y);
+}
+function fit() {                                   // the whole map, always the same way up, or the usual piece around the robot
+  if (centered()) range = RANGE;
+  else if (map) { still = all(); moved = false; }
+  aim(); changed();
+}
+function changed() { $("whole").style.display = (centered() ? range !== RANGE : moved) ? "grid" : "none"; dirty = true; }
+$("whole").onclick = fit;
+const toMap = (x, y) => { const p = view.inverse().transformPoint(new DOMPoint(x, y)); return [p.x, p.y]; };
+const toScreen = (x, y) => { const p = view.transformPoint(new DOMPoint(x, y)); return [p.x, p.y]; };
+
+function arrow(x, y, yaw, color, size) {
+  const [px, py] = toScreen(x, y), [qx, qy] = toScreen(x + Math.cos(yaw), y + Math.sin(yaw));
+  g.save(); g.translate(px, py); g.rotate(Math.atan2(qy - py, qx - px));
+  g.beginPath(); g.moveTo(size, 0); g.lineTo(-size * .7, size * .75); g.lineTo(-size * .35, 0); g.lineTo(-size * .7, -size * .75); g.closePath();
+  g.fillStyle = color; g.strokeStyle = "#fff"; g.lineWidth = 2; g.fill(); g.stroke(); g.restore();
+}
+
+function drawSeen(around, at, scale) {             // what the sensors see. at: meters as seen from the robot -> pixels
+  const dot = Math.max(2.5, Math.min(5, scale * .035));
+  for (const s of around.scans) {
+    const beam = (i, cm) => { const a = s.from + i * s.step; return at(s.at[0] + cm / 100 * Math.cos(a), s.at[1] + cm / 100 * Math.sin(a)); };
+    g.fillStyle = "#2f9e5848"; g.beginPath();      // every direction a wedge: free up to the first thing
+    s.r.forEach((cm, i) => { if (cm >= 0) { const far = Math.min(cm || s.reach, s.reach); g.moveTo(...at(...s.at)); g.lineTo(...beam(i - .52, far)); g.lineTo(...beam(i + .52, far)); } });
+    g.fill(); g.fillStyle = s.color;
+    s.r.forEach((cm, i) => { if (cm > 0) { const [x, y] = beam(i, cm); g.fillRect(x - dot / 2, y - dot / 2, dot, dot); } });
+  }
+}
+
+function way() {                                   // the path that Nav2 has planned
+  if (!path.length) return;
+  g.beginPath(); path.forEach(([x, y], i) => { const p = toScreen(x, y); i ? g.lineTo(...p) : g.moveTo(...p); });
+  g.strokeStyle = "#e6399b"; g.lineWidth = 5; g.lineJoin = g.lineCap = "round"; g.stroke();
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  const d = devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
+  if (canvas.width !== Math.round(W * d) || canvas.height !== Math.round(H * d)) {
+    if (moved) still = new DOMMatrix().translate((W - canvas.width / d) / 2, (H - canvas.height / d) / 2).multiply(still);    // the middle stays
+    canvas.width = Math.round(W * d); canvas.height = Math.round(H * d); dirty = true;
+    if (!moved && map) still = all();
+  }
+  if (!dirty) return;
+  dirty = false;
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, W, H);
+  aim();
+  const own = centered(), scale = Math.hypot(view.a, view.b);
+  if (!map && !own) return;
+  if (map && (placed() || !own)) {                 // pale: where the white dots of the lidar do not fit, something has changed
+    g.save(); g.globalAlpha = .35; g.transform(view.a, view.b, view.c, view.d, view.e, view.f);
+    g.translate(map.x, map.y + map.h); g.scale(1, -1); g.imageSmoothingEnabled = false; g.drawImage(image, 0, 0, map.w, map.h); g.restore();
+  }
+  if (own) {
+    g.strokeStyle = "#39424d"; g.lineWidth = 1; g.fillStyle = "#9aa5b1"; g.font = "13px system-ui, sans-serif";
+    const step = range < 1.6 ? .5 : range < 4 ? 1 : range < 9 ? 2 : 5;
+    for (let r = step; r < range; r += step) { g.beginPath(); g.arc(W / 2, H / 2, r * scale, 0, 7); g.stroke(); g.fillText(r + " m", W / 2 + 5, H / 2 - r * scale - 5); }
+    if (!sees()) g.fillText("no data from the sensors", 14, H - 16);
+  }
+  const r = placed() && robot.pose, body = r ? view.translate(r[0], r[1]).rotate(r[2] * 180 / Math.PI) : view;
+  const at = (x, y) => { const p = body.transformPoint(new DOMPoint(x, y)); return [p.x, p.y]; };
+  if (robot.around && sees() && (placed() || own)) drawSeen(robot.around, at, scale);
+  const goal = has("stick") ? null : robot.goal;     // by hand the way to the goal does not matter
+  if (goal && (placed() || !own)) way();
+  if (goal && (placed() || !own)) arrow(...goal, "#e6399b", 14);
+  if (mark && (placed() || !own)) {
+    const [x, y] = toScreen(mark[0], mark[1]);
+    g.beginPath(); g.arc(x, y, 34, 0, 7); g.fillStyle = "#2c8a4b33"; g.strokeStyle = "#2c8a4b"; g.lineWidth = 2; g.fill(); g.stroke();
+    arrow(...mark, "#2c8a4b", 16);
+  }
+  if (robot.pose || own) {
+    const color = (robot.known || own) && online() ? "#3b8cf0" : "#8a949e", size = .232 * scale;
+    if (size > 26) {                               // near enough for its true size
+      g.beginPath(); [[.128, .05], [.128, -.05], [.06, -.116], [-.036, -.116], [-.104, -.05], [-.104, .05], [-.036, .116], [.06, .116]].forEach((p, i) => i ? g.lineTo(...at(...p)) : g.moveTo(...at(...p)));
+      g.closePath(); g.fillStyle = color; g.fill();
+    } else { const [x, y] = at(0, 0); g.beginPath(); g.arc(x, y, 22, 0, 7); g.fillStyle = color + "40"; g.fill(); }
+    const pose = placed() || !own ? robot.pose : [0, 0, 0];
+    arrow(...pose, size > 26 ? "#ffffff" : color, size > 26 ? size * .24 : 13);
+  }
+}
+
+// ---------- fingers: tap = choose a goal, drag on the marker = turn it, two fingers = zoom, drag = move the zoomed map ----------
+const fingers = new Map();
+let tap = null, turning = false;
+const at = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const middle = f => [(f[0][0] + f[1][0]) / 2, (f[0][1] + f[1][1]) / 2], apart = f => Math.hypot(f[0][0] - f[1][0], f[0][1] - f[1][1]);
+function zoom(x, y, k) {
+  if (centered()) { range = Math.max(.8, Math.min(12, range / k)); return changed(); }       // the robot stays in the middle
+  if (!map) return;
+  const now = Math.hypot(still.a, still.b);
+  if (k < 1 && now * k <= size()) return fit();                             // never smaller than the whole map
+  k = Math.min(k, 600 / now);
+  still = new DOMMatrix().translate(x, y).scale(k).translate(-x, -y).multiply(still); moved = true; changed(); inside();
+}
+function inside() {                                // the edge of the map stops at the edge of the screen; a side that fits stays in the middle
+  aim();
+  const a = toScreen(map.x, map.y), b = toScreen(map.x + map.w, map.y + map.h);
+  const shift = (p, q, room) => { const lo = Math.min(p, q), hi = Math.max(p, q); return hi - lo < room ? (room - lo - hi) / 2 : lo > 0 ? -lo : hi < room ? room - hi : 0; };
+  view = still = new DOMMatrix().translate(shift(a[0], b[0], canvas.clientWidth), shift(a[1], b[1], canvas.clientHeight)).multiply(still);
+  dirty = true;
+}
+canvas.onpointerdown = e => {
+  const p = at(e);
+  canvas.setPointerCapture(e.pointerId); fingers.set(e.pointerId, p);
+  tap = fingers.size === 1 ? p : null;
+  const m = mark && toScreen(mark[0], mark[1]);
+  turning = fingers.size === 1 && m && Math.hypot(p[0] - m[0], p[1] - m[1]) < 40;
+};
+canvas.onpointermove = e => {
+  if (!fingers.has(e.pointerId)) return;
+  const p = at(e), old = fingers.get(e.pointerId), before = [...fingers.values()];
+  if (tap && Math.hypot(p[0] - tap[0], p[1] - tap[1]) < 10) return;               // a finger is never quite still
+  tap = null; fingers.set(e.pointerId, p);
+  if (turning) { const [x, y] = toMap(...p); mark[2] = Math.atan2(y - mark[1], x - mark[0]); }
+  else if (fingers.size === 1) { if (moved && !centered()) { still = new DOMMatrix().translate(p[0] - old[0], p[1] - old[1]).multiply(still); inside(); } }     // only when zoomed in
+  else if (fingers.size === 2) {
+    const after = [...fingers.values()], a = middle(before), b = middle(after);
+    if (moved && !centered()) still = new DOMMatrix().translate(b[0] - a[0], b[1] - a[1]).multiply(still);
+    zoom(...b, apart(after) / Math.max(apart(before), 1));
+  }
+  dirty = true;
+};
+canvas.onpointerup = canvas.onpointercancel = e => {
+  fingers.delete(e.pointerId);
+  if (tap && e.type === "pointerup" && map && !turning && !has("stick")) {             // by hand there is nothing to choose
+    const [x, y] = toMap(...tap), r = robot.pose;
+    if (x >= map.x && x <= map.x + map.w && y >= map.y && y <= map.y + map.h) {
+      mark = [x, y, r && robot.known ? Math.atan2(y - r[1], x - r[0]) : 0];
+    }
+    show(); dirty = true;
+  }
+  tap = null; if (!fingers.size) turning = false;
+};
+canvas.onwheel = e => { e.preventDefault(); zoom(...at(e), Math.exp(-e.deltaY / 400)); };
+
+let choice; try { choice = localStorage.camera; } catch {}
+camera(choice !== "off"); connect(); draw();
+</script>
+</body>
+</html>

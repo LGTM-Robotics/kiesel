@@ -26,6 +26,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from action_msgs.srv import CancelGoal
+from diagnostic_msgs.msg import DiagnosticArray, DiagnosticStatus
 from geometry_msgs.msg import PoseArray, PoseStamped, Twist, TwistStamped
 from nav2_msgs.srv import ClearEntireCostmap, ManageLifecycleNodes
 from nav_msgs.msg import OccupancyGrid, Odometry, Path
@@ -116,7 +117,8 @@ class NavGuard(Node):
         self.goal_pub = self.create_publisher(PoseStamped, "nav/goal_pose", 1)
         self.create_subscription(OccupancyGrid, "map", self.on_map, LATCHED)
         self.create_subscription(Path, "plan", self.on_path, 1)
-        self.create_subscription(PoseStamped, "goal_pose", self.on_goal, 1)
+        self.create_subscription(PoseStamped, "goal_pose", lambda m: self.on_goal(m, self.late()), 1)
+        self.create_subscription(PoseStamped, "nav/goal_checked", lambda m: self.on_goal(m, False), 1)
         self.create_subscription(String, "nav/control", lambda m: self.on_control(m.data, self.late()), 10)
         self.create_subscription(String, "nav/control_checked", lambda m: self.on_control(m.data, False), 10)
         self.create_subscription(GoalStatusArray, "navigate_to_pose/_action/status", self.on_status, LATCHED)
@@ -125,12 +127,19 @@ class NavGuard(Node):
         self.create_subscription(PoseStamped, "robot_pose", self.on_pose, 1)
         self.quiet = rclpy.create_node("nav_guard_sensors")
         self.odometry, self.imu = Latest(self.quiet, Odometry, "odom"), Latest(self.quiet, Imu, "imu/data")
+        self.motors = ""                            # what is wrong with them, from base_node, also while somebody drives by hand
+        self.create_subscription(DiagnosticArray, "/diagnostics", self.on_health, 10)
         self.create_subscription(Empty, "controller_alive", self.on_alive, 1)
         self.create_subscription(TwistStamped, "cmd_vel_checked", self.on_hand, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
         self.create_subscription(Twist, "cmd_vel_nav_safe", self.on_nav, 1)
         if self.need_user:
             threading.Thread(target=self.watch_foxglove, daemon=True).start()
         self.create_timer(PERIOD, self.look_around, clock=Clock(clock_type=ClockType.STEADY_TIME))   # it must go on when the system clock is set back
+
+    def on_health(self, msg):
+        for s in msg.status:
+            if s.name == "kiesel: motors":
+                self.motors = "" if s.level == DiagnosticStatus.OK else s.message
 
     def on_localized(self, msg):
         if msg.data and not self.localized and self.clear.service_is_ready():    # meanwhile the scans were drawn in the wrong place
@@ -195,7 +204,7 @@ class NavGuard(Node):
     def started(self):
         self.sent, self.failed, self.no_way, self.note = time.monotonic(), False, False, ""
 
-    def on_goal(self, msg):
+    def on_goal(self, msg, late):
         p, frame = msg.pose, msg.header.frame_id
         if frame in ("base_link", "base_footprint") and self.pose:       # set in a view that moves with the robot
             x, y, yaw = self.pose
@@ -207,7 +216,6 @@ class NavGuard(Node):
             return
         msg.header.frame_id = "map"
         self.with_room(p.position)
-        late = self.late()
         self.pause()                                # Nav2 forgets the old goal first: it would go on driving there while it plans anew
         self.goal, self.go = msg, None if late else time.monotonic()
         self.check()
@@ -317,7 +325,7 @@ class NavGuard(Node):
         if now - self.odom > NO_ODOM:
             return "no odometry"
         if now - self.stuck < HAND:
-            return "stuck"
+            return self.motors or "stuck"           # not earlier: blocked wheels look the same, and Nav2 may still get free
         if self.fresh or now - self.nav2 > NAV2:
             return "navigation is starting"
         if now - self.hand < HAND:
@@ -351,7 +359,7 @@ class NavGuard(Node):
             self.reason, self.since, self.cancelled = why, now, -math.inf
         if why and not (why in BLINKS and now - min(self.scan, self.odom) < GAP):
             if why != "paused":
-                self.paused, self.note = True, NOTES.get(why, "")
+                self.paused, self.note = True, " (%s)" % why if why == self.motors else NOTES.get(why, "")
             if why in FORGET:
                 self.goal = self.go = None
             # "paused" lasts long: cancel only at first, otherwise it would catch the next goal too. Commands stay blocked anyway.

@@ -10,9 +10,12 @@
 # command (/cmd_vel_checked, see teleop_node.py). A command counts only until max_cmd_age after its beat, then the robot brakes.
 # Only this node's clock matters, and it brakes whichever direction of the connection hangs.
 # Only one drives at a time: every sender puts its name into the command (header.frame_id), the first one keeps the wheel until it
-# has been silent for DRIVER_HOLD, all others are ignored meanwhile.
+# has been silent for DRIVER_HOLD, all others are ignored meanwhile. Only the web page (name "web:...") has to give way to a controller
+# at once, and then counts again after its joystick was released.
 # Plain commands (/cmd_vel, with bringup /nav/cmd_vel) say nothing about their age. They are ignored unless accept_cmd_vel is set, for Nav2 on
 # the robot itself (nav:=true), and even then the controller goes first.
+# On /diagnostics it reports motors, encoders and IMU. Both wheels stand still although they should turn: usually the battery of the motors
+# is missing.
 # Speed 0 brakes actively. The Pico also brakes after 0.3 s without commands from this node.
 # Anti-wheelie: the caster is in front, so any change that pushes the robot forward (speeding up forward, braking
 # from reverse) is ramped (max_accel, max_brake); changes that push it backward onto the caster happen at once.
@@ -29,6 +32,7 @@ from nav_msgs.msg import Odometry
 from sensor_msgs.msg import Imu
 from tf2_msgs.msg import TFMessage
 from tf2_ros import TransformBroadcaster
+from kiesel_base.health import Health
 
 DT = 0.02                                       # s, 50 Hz to the Pico
 PICO_TIMEOUT = 0.3                              # s, the Pico brakes by itself after this long without commands
@@ -36,6 +40,12 @@ DRIVER_HOLD = 1.0                               # s without a command before som
 ANSWER_TIMEOUT = 0.06                           # s, ask the Pico again when an answer got lost
 ENC_GAP = 0.5                                   # s without encoder counts: the Pico may have restarted, use them only if they fit
 ENC_LOST = 2.0                                  # s without encoder counts: start from the new counts
+MISSING = 0.15                                  # m that the wheels should have rolled by the commands without one encoder count: something is wrong. In
+                                                # 25 min of recorded drives the first count nearly always came within 0.08 m
+CREEP = 0.08                                    # m/s, slower commands do not count: the wheels stall below about 0.06 m/s
+NO_TURN = "wheels do not turn, check motor battery, encoders and obstacles"
+PICO_GONE = 1.0                                 # s without encoder counts before /diagnostics says so
+SHOWN = 3.0                                     # s that the message stays after the last try
 YAW_DOUBT = 0.15                                # rad, a second reading must confirm when IMU and wheels differ by more in one step
 IMU_RESTART = 2                                 # answers without data in a row: the sensor starts again; a single one is a read error
 STATE = "/dev/shm/kiesel_odom_%s.json"          # pose for a restart of this node alone, in RAM: written at every step
@@ -114,8 +124,11 @@ class SimpleBase(Node):
         self.last_tick = time.monotonic()
         self.expires = self.newest = 0.0            # when the target ends, beat of the newest command; monotonic: the system clock may jump
         self.driver, self.driver_until = None, 0.0  # who drives, and until when nobody else may
+        self.overruled = set()                      # web pages that had to give way and have not let go yet
         newest = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)   # never send or deliver anything again later
         self.beat_pub = self.create_publisher(Time, "base/beat", newest)
+        self.missing, self.pushed = 0.0, 0.0        # m that the wheels should have rolled since the last encoder count; time of the last such command
+        self.started, self.health = time.monotonic(), Health(self)
         # Room for several commands: with only one, that of an ignored sender could push out the driver's before it is read
         self.create_subscription(TwistStamped, "cmd_vel_checked", self.on_checked, QoSProfile(depth=10, reliability=ReliabilityPolicy.BEST_EFFORT))
         if self.declare_parameter("accept_cmd_vel", False).value:
@@ -161,8 +174,19 @@ class SimpleBase(Node):
         age, sender = now - beat, msg.header.frame_id
         if not 0 <= age < self.max_age:             # < 0: from before a reboot
             self.get_logger().warn("command is %.1f s old, ignored" % age, throttle_duration_sec=1.0)
-        elif sender != self.driver and now < self.driver_until:
+            return
+        moving = msg.twist.linear.x or msg.twist.angular.z
+        if sender in self.overruled:
+            if moving:
+                return
+            self.overruled.remove(sender)
+        if sender != self.driver and now < self.driver_until and self.driver.startswith("web:") and not sender.startswith("web:"):
+            self.overruled.add(self.driver)
+            self.driver_until = 0.0
+        if sender != self.driver and now < self.driver_until:
             self.get_logger().warn("%s is driving, command of %s ignored" % (self.driver, sender), throttle_duration_sec=1.0)
+            if sender.startswith("web:") and moving:
+                self.overruled.add(sender)          # else it would drive off as soon as the other one lets go
         elif beat >= self.newest:                   # not overtaken by a newer one
             self.newest, self.driver, self.driver_until = beat, sender, now + DRIVER_HOLD
             self.drive(msg.twist, beat + self.max_age)
@@ -214,10 +238,25 @@ class SimpleBase(Node):
         self.out = [o + k * di for o, di in zip(self.out, d)]
         if not self.send(b"d %d %d\r\n" % (round(self.out[0]), round(self.out[1]))):
             self.out = [0.0, 0.0]                   # the Pico may brake on its own now
+        self.look_at_wheels(now)
         if not self.waiting or now - self.asked_at > ANSWER_TIMEOUT:
             self.waiting, self.imu_yaw = {b"enc", b"imu"}, None
             self.asked, self.asked_at = self.get_clock().now(), time.monotonic()
             self.send(b"i\r\ne\r\n")                # IMU first: its heading goes into the odometry of the same request
+
+    def look_at_wheels(self, now):
+        before, speed = self.missing, max(map(abs, self.out)) / 100 * self.max_wheel
+        if speed > CREEP:
+            self.missing, self.pushed = before + speed * DT, now
+        elif before < MISSING or now - self.pushed > SHOWN:
+            self.missing = 0.0
+        if not self.enc or now - self.enc[2] > ENC_GAP:
+            self.missing = 0.0                      # no counts at all: nobody knows whether they turn
+        if before < MISSING <= self.missing:
+            self.get_logger().warn(NO_TURN)
+        silent = now - max(self.started, self.enc[2] if self.enc else 0) > PICO_GONE
+        self.health.tell(motors=NO_TURN if self.missing >= MISSING else "", encoders="no answer from the Pico" if silent else "",
+                         IMU="no data" if now - max(self.started, self.imu_at) > IMU_GAP else "")
 
     def receive(self):
         try:
@@ -309,6 +348,8 @@ class SimpleBase(Node):
                 self.jump = new
             return
         self.enc, self.jump = new, None
+        if new[:2] != last[:2]:
+            self.missing = 0.0
         dt = new[2] - last[2]
         ds, turn = self.step_of(last, new)
         self.wheel = moved(self.wheel, ds, turn)

@@ -36,8 +36,10 @@ LOST = 0.4, 10                                  # below this score for so many s
 CLEAR = 0.2, 0.25                               # lead over any other place, beams through walls: enough on its own
 LIKELY = 0.1, 0.3                               # the same, but needs a second one like it from somewhere else
 ELSEWHERE = 0.3, 0.35                           # m, rad: the robot has moved at least one of them
+TAPPED = 0.05, 0.25                              # the same where somebody says that the robot is, without a direction (113 tries: 1 wrong, and not clear)
 SAME = 0.3, 0.2                                 # m, rad: two poses mean the same place
 GAIN = 0.01                                     # correct the pose only if the score gets this much better: no jitter, no creeping
+STILL = 0.03, 0.02, 0.02                        # the same while the robot stands: has not moved so far (m, rad) since the last correction
 RANGE = 0.12, 8.0                               # m, closer is the robot itself, further has gaps
 MIN_POINTS = 60
 DOUBT = 0.7, 3.0                                # below this score: compare with the whole map again, every so many seconds
@@ -122,11 +124,12 @@ class LocateNode(Node):
         if msg.header.frame_id != "map":
             self.get_logger().warn("pose in frame %s ignored: open RViz with frame:=map" % msg.header.frame_id)
         elif self.odom:
-            self.hint = flat(msg.pose.pose.position, msg.pose.pose.orientation), self.odom[-1][1]
+            around = msg.pose.covariance[35] > 9    # rad^2: whoever sent it does not know the direction (web page)
+            self.hint = flat(msg.pose.pose.position, msg.pose.pose.orientation), self.odom[-1][1], around
 
     def place(self, pose, odom):
         """The robot is at pose while the odometry says odom."""
-        self.shift = compose(pose, between(odom, np.zeros(3)))
+        self.shift, self.placed = compose(pose, between(odom, np.zeros(3))), odom
 
     def set_known(self, known, why):
         self.misses = 0
@@ -184,7 +187,7 @@ class LocateNode(Node):
                 self.start(t, points, odom)
             if self.known:
                 self.known_pub.publish(Bool(data=True))
-                self.draw(compose(self.shift, odom))
+                self.draw(compose(self.shift, odom), msg.header.stamp)
         elif t - self.searched >= PERIOD:
             self.start(t, points, odom)
         self.send(msg.header.stamp)
@@ -194,15 +197,17 @@ class LocateNode(Node):
         pose = compose(self.shift, odom)
         better, score = self.map.refine(points, pose, FINE)
         self.score = score
-        if score > self.map.rate(points, pose[None])[0] + GAIN and score > fits:
+        gain = GAIN if apart(odom, self.placed, *STILL[1:]) else STILL[0]
+        if score > self.map.rate(points, pose[None])[0] + gain and score > fits:
             self.place(better, odom)
         self.misses = self.misses + 1 if score < fits else 0
         if self.misses >= patience:
             self.set_known(False, "the scans do not fit any more (%.2f)" % score)
 
-    def draw(self, pose):
+    def draw(self, pose, stamp):
         """Shows the pose and adds it to the driven path every 5 cm."""
-        s = PoseStamped(header=self.path.header)
+        s = PoseStamped()
+        s.header.frame_id, s.header.stamp = "map", stamp
         s.pose.position.x, s.pose.position.y = float(pose[0]), float(pose[1])
         s.pose.orientation.z, s.pose.orientation.w = math.sin(pose[2] / 2), math.cos(pose[2] / 2)
         self.pose_pub.publish(s)
@@ -227,10 +232,15 @@ class LocateNode(Node):
                 self.compare(job.result(), odom, pose, score) if self.known else self.found(job.result(), odom)
 
     def set_by_hand(self, points, odom):
-        (pose, there), self.hint = self.hint, None
-        pose, score = self.map.refine(thin(points, 200), compose(pose, between(there, odom)), HINT)
-        if score < LOST[0]:
-            self.get_logger().warn("the scan does not fit near the pose set by hand (%.2f), ignored" % score)
+        (pose, there, around), self.hint = self.hint, None
+        pose, few = compose(pose, between(there, odom)), thin(points, 200)
+        if around:
+            pose, score, second, through = self.map.around(few, *pose[:2])
+            clear = score - second > TAPPED[0] and through < TAPPED[1]
+        else:
+            (pose, score), clear = self.map.refine(few, pose, HINT), True
+        if score < LOST[0] or not clear:
+            self.get_logger().warn("no clear place near the pose set by hand (%.2f), ignored" % score)
             return
         if self.known and apart(pose, compose(self.shift, odom), *SAME):
             self.set_known(False, "set by hand to another place")
